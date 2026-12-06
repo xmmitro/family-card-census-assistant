@@ -1,0 +1,439 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  FileText,
+  ImagePlus,
+  Loader2,
+  Plus,
+  RotateCcw,
+  ScanLine,
+  X,
+} from 'lucide-react';
+import { UiLanguage } from '../types';
+import { getText } from '../i18n';
+import { compressImageToDataUrl } from '../utils/formatters';
+
+export interface ImageSlot {
+  id: string;
+  data: string;
+  mimeType: string;
+}
+
+interface CapturePanelProps {
+  lang: UiLanguage;
+  docTypeHint: 'auto' | 'nid' | 'birth_certificate';
+  onDocTypeHintChange: (hint: 'auto' | 'nid' | 'birth_certificate') => void;
+  images: ImageSlot[];
+  rawText: string;
+  onAddImages: (newImages: ImageSlot[]) => void;
+  onRemoveImage: (id: string) => void;
+  onRawTextChange: (text: string) => void;
+  onExtract: (mode: 'replace' | 'append') => void;
+  onClearTray: () => void;
+  hasActiveMembers: boolean;
+  isExtracting: boolean;
+  error: string | null;
+}
+
+const MAX_IMAGES = 8;
+
+export const CapturePanel: React.FC<CapturePanelProps> = ({
+  lang,
+  docTypeHint,
+  onDocTypeHintChange,
+  images,
+  rawText,
+  onAddImages,
+  onRemoveImage,
+  onRawTextChange,
+  onExtract,
+  onClearTray,
+  hasActiveMembers,
+  isExtracting,
+  error,
+}) => {
+  const t = getText(lang);
+  const [inputMode, setInputMode] = useState<'photos' | 'text'>('photos');
+  const [isLiveCameraOpen, setIsLiveCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  useEffect(() => {
+    if (!isLiveCameraOpen) {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+      return;
+    }
+
+    let cancelled = false;
+    setCameraError(null);
+
+    async function openStream() {
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error(
+            'Live camera is unavailable in this browser. Use Take Photo instead.'
+          );
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1600 } },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setCameraError(
+            err instanceof Error
+              ? err.message
+              : 'Camera access blocked. Use Take Photo or Select Photos.'
+          );
+        }
+      }
+    }
+
+    openStream();
+
+    return () => {
+      cancelled = true;
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+    };
+  }, [isLiveCameraOpen]);
+
+  const handleFilePick = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const remainingSlots = Math.max(0, MAX_IMAGES - images.length);
+    if (remainingSlots === 0) return;
+
+    const selected = Array.from(files).slice(0, remainingSlots);
+    const compressedList: ImageSlot[] = [];
+
+    for (const file of selected) {
+      try {
+        const compressed = await compressImageToDataUrl(file);
+        compressedList.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          data: compressed.data,
+          mimeType: compressed.mimeType,
+        });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    if (compressedList.length > 0) {
+      onAddImages(compressedList);
+    }
+  };
+
+  const captureLiveFrame = () => {
+    if (!videoRef.current || images.length >= MAX_IMAGES) return;
+    const video = videoRef.current;
+    const width = video.videoWidth || 1280;
+    const height = video.videoHeight || 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, width, height);
+    const data = canvas.toDataURL('image/jpeg', 0.88);
+    onAddImages([
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        data,
+        mimeType: 'image/jpeg',
+      },
+    ]);
+    if (images.length + 1 >= MAX_IMAGES) {
+      setIsLiveCameraOpen(false);
+    }
+  };
+
+  const canExtract =
+    !isExtracting &&
+    (inputMode === 'photos' ? images.length > 0 : rawText.trim().length > 0);
+
+  return (
+    <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-5">
+      {/* Document Mode & Input Source Switchers */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="group"
+            aria-label="Document type"
+            className="inline-flex items-center p-1 bg-slate-100 rounded-xl"
+          >
+            {(
+              [
+                { id: 'auto', label: t.docModeAuto },
+                { id: 'nid', label: t.docModeNid },
+                { id: 'birth_certificate', label: t.docModeBirth },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onDocTypeHintChange(opt.id)}
+                className={`min-h-[40px] px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  docTypeHint === opt.id
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div
+            role="group"
+            aria-label="Input mode"
+            className="inline-flex items-center p-1 bg-slate-100 rounded-xl"
+          >
+            <button
+              type="button"
+              onClick={() => setInputMode('photos')}
+              className={`min-h-[40px] px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                inputMode === 'photos'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Camera className="w-4 h-4" />
+              <span>{t.inputPhotos}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInputMode('text')}
+              className={`min-h-[40px] px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                inputMode === 'text'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="w-4 h-4" />
+              <span>{t.inputText}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Live Camera Viewfinder when active */}
+      {isLiveCameraOpen && (
+        <div className="border border-slate-300 rounded-2xl overflow-hidden bg-slate-950">
+          <div className="relative aspect-[16/10] w-full flex items-center justify-center bg-slate-950">
+            {cameraError ? (
+              <div className="p-6 text-center text-sm text-rose-300 max-w-sm">
+                {cameraError}
+              </div>
+            ) : (
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                className="w-full h-full object-cover"
+              />
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-3 p-3 bg-slate-900">
+            <button
+              type="button"
+              onClick={() => setIsLiveCameraOpen(false)}
+              className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-medium text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {t.cancelCamera} ({images.length}/{MAX_IMAGES})
+            </button>
+            {!cameraError && (
+              <button
+                type="button"
+                onClick={captureLiveFrame}
+                disabled={images.length >= MAX_IMAGES}
+                className="min-h-[44px] px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 text-white transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              >
+                <Camera className="w-4 h-4" />
+                <span>{t.captureFrame}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {inputMode === 'photos' ? (
+        <div className="border border-dashed border-slate-300 rounded-xl p-4 bg-slate-50/70 flex flex-col gap-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-sm font-semibold text-slate-800 tabular-nums">
+                {t.photoTrayTitle} · {images.length}/{MAX_IMAGES}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                {t.photoTrayHint}
+              </p>
+            </div>
+            {images.length > 0 && (
+              <button
+                type="button"
+                onClick={onClearTray}
+                className="min-h-[36px] px-2.5 text-xs font-medium text-slate-600 hover:text-rose-700 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{t.clearAll}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Thumbnail Grid */}
+          {images.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {images.map((img, index) => (
+                <div
+                  key={img.id}
+                  className="relative group rounded-xl overflow-hidden border border-slate-200 bg-white aspect-[4/3]"
+                >
+                  <img
+                    src={img.data}
+                    alt={`Document photo ${index + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[11px] font-mono tabular-nums">
+                    #{index + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveImage(img.id)}
+                    aria-label={`Remove photo ${index + 1}`}
+                    className="absolute top-1 right-1 min-w-[32px] min-h-[32px] rounded-lg bg-slate-900/80 hover:bg-rose-700 text-white flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Add Photo Actions */}
+          {images.length < MAX_IMAGES && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Camera className="w-4 h-4" />
+                <span>{t.takePhoto}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => galleryInputRef.current?.click()}
+                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <ImagePlus className="w-4 h-4" />
+                <span>{t.chooseFile}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsLiveCameraOpen((v) => !v)}
+                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <ScanLine className="w-4 h-4" />
+                <span>{t.liveCamera}</span>
+              </button>
+            </div>
+          )}
+
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => {
+              handleFilePick(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={galleryInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              handleFilePick(e.target.files);
+              e.target.value = '';
+            }}
+          />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <textarea
+            value={rawText}
+            onChange={(e) => onRawTextChange(e.target.value)}
+            rows={7}
+            placeholder={t.pastePlaceholder}
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white font-mono"
+          />
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
+          {error}
+        </div>
+      )}
+
+      {/* Extract CTAs */}
+      <div className="flex flex-col sm:flex-row items-stretch gap-2.5 pt-1">
+        <button
+          type="button"
+          onClick={() => onExtract('replace')}
+          disabled={!canExtract}
+          className="flex-1 min-h-[50px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+        >
+          {isExtracting ? (
+            <>
+              <Loader2 className="w-5 h-5 animate-spin" />
+              <span>{t.extracting}</span>
+            </>
+          ) : (
+            <>
+              <ScanLine className="w-5 h-5" />
+              <span>{t.extractNewBtn}</span>
+            </>
+          )}
+        </button>
+
+        {hasActiveMembers && (
+          <button
+            type="button"
+            onClick={() => onExtract('append')}
+            disabled={!canExtract}
+            className="min-h-[50px] px-4 py-3 rounded-xl border border-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 text-emerald-900 text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t.addToFamilyBtn}</span>
+          </button>
+        )}
+      </div>
+    </section>
+  );
+};

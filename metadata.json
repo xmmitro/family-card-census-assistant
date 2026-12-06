@@ -1,0 +1,6 @@
+{
+  "name": "FamilyCard Scan & Copy",
+  "description": "Fast browser-based Bangladesh NID and Birth Certificate scanner with one-tap copy-paste for Family Card 2026 census enumerators.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

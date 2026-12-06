@@ -1,0 +1,798 @@
+import React, { useState } from 'react';
+import {
+  ArrowRight,
+  BookmarkPlus,
+  Check,
+  Copy,
+  FileSpreadsheet,
+  MapPin,
+  RotateCcw,
+  ScanText,
+  X,
+} from 'lucide-react';
+import {
+  FamilyMemberDraft,
+  RelationshipType,
+  UiLanguage,
+} from '../types';
+import { getText } from '../i18n';
+import {
+  buildSummaryText,
+  buildTsvRow,
+  cleanIdDigits,
+  copyToClipboard,
+  formatDobVariants,
+  toTitleCase,
+} from '../utils/formatters';
+
+interface CopyFieldDeckProps {
+  lang: UiLanguage;
+  members: FamilyMemberDraft[];
+  activeMemberId: string | null;
+  householdCode: string;
+  onHouseholdCodeChange: (code: string) => void;
+  onSelectMember: (localId: string) => void;
+  onRemoveMember: (localId: string) => void;
+  onUpdateMember: (updated: FamilyMemberDraft) => void;
+  onApplyAddressToAll: (address: string) => void;
+  onSaveMember: (member: FamilyMemberDraft) => void;
+  onSaveWholeFamily: () => void;
+  isExtracting: boolean;
+}
+
+type FieldKey =
+  | 'nameEn'
+  | 'nameBn'
+  | 'idNumber'
+  | 'dateOfBirth'
+  | 'pinNumber'
+  | 'fatherNameBn'
+  | 'fatherNameEn'
+  | 'motherNameBn'
+  | 'motherNameEn'
+  | 'spouseNameBn'
+  | 'gender'
+  | 'bloodGroup'
+  | 'birthPlace'
+  | 'address'
+  | 'issueDate';
+
+const ORDERED_FIELDS: Array<{
+  key: FieldKey;
+  mono?: boolean;
+  multiline?: boolean;
+}> = [
+  { key: 'nameEn' },
+  { key: 'nameBn' },
+  { key: 'idNumber', mono: true },
+  { key: 'dateOfBirth', mono: true },
+  { key: 'pinNumber', mono: true },
+  { key: 'fatherNameBn' },
+  { key: 'fatherNameEn' },
+  { key: 'motherNameBn' },
+  { key: 'motherNameEn' },
+  { key: 'spouseNameBn' },
+  { key: 'gender' },
+  { key: 'bloodGroup', mono: true },
+  { key: 'birthPlace' },
+  { key: 'address', multiline: true },
+  { key: 'issueDate', mono: true },
+];
+
+const SEQUENCE_PRIORITY: FieldKey[] = [
+  'nameEn',
+  'nameBn',
+  'idNumber',
+  'dateOfBirth',
+  'fatherNameBn',
+  'motherNameBn',
+  'fatherNameEn',
+  'motherNameEn',
+  'spouseNameBn',
+  'gender',
+  'bloodGroup',
+  'address',
+];
+
+export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
+  lang,
+  members,
+  activeMemberId,
+  householdCode,
+  onHouseholdCodeChange,
+  onSelectMember,
+  onRemoveMember,
+  onUpdateMember,
+  onApplyAddressToAll,
+  onSaveMember,
+  onSaveWholeFamily,
+  isExtracting,
+}) => {
+  const t = getText(lang);
+  const [lastFlashKey, setLastFlashKey] = useState<string | null>(null);
+  const [batchFlash, setBatchFlash] = useState<
+    'tsv' | 'summary' | 'saved_one' | 'saved_all' | 'address_all' | null
+  >(null);
+
+  const activeIndex = members.findIndex((m) => m.localId === activeMemberId);
+  const activeMember =
+    activeIndex >= 0 ? members[activeIndex] : members[0] ?? null;
+
+  const handleCopy = async (
+    member: FamilyMemberDraft,
+    key: string,
+    value: string
+  ) => {
+    if (!value.trim()) return;
+    const ok = await copyToClipboard(value);
+    if (ok) {
+      onUpdateMember({
+        ...member,
+        copiedKeys: { ...member.copiedKeys, [key]: true },
+      });
+      setLastFlashKey(`${member.localId}:${key}`);
+      setTimeout(() => {
+        setLastFlashKey((prev) =>
+          prev === `${member.localId}:${key}` ? null : prev
+        );
+      }, 1000);
+    }
+  };
+
+  if (isExtracting && members.length === 0) {
+    return (
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <div className="h-6 w-44 bg-slate-200 rounded animate-pulse" />
+          <div className="h-5 w-24 bg-slate-100 rounded animate-pulse" />
+        </div>
+        <div className="flex gap-2">
+          <div className="h-11 w-28 bg-slate-100 rounded-xl animate-pulse" />
+          <div className="h-11 w-28 bg-slate-100 rounded-xl animate-pulse" />
+          <div className="h-11 w-28 bg-slate-100 rounded-xl animate-pulse" />
+        </div>
+        <div className="flex flex-col gap-3">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-16 w-full rounded-xl bg-slate-100 animate-pulse"
+            />
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (!activeMember) {
+    return (
+      <section className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center text-center min-h-[380px]">
+        <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center mb-4">
+          <ScanText className="w-6 h-6" />
+        </div>
+        <h2 className="text-lg font-semibold text-slate-900 mb-2">
+          {t.deckEmptyTitle}
+        </h2>
+        <p className="text-sm text-slate-600 max-w-md leading-relaxed">
+          {t.deckEmptyDesc}
+        </p>
+      </section>
+    );
+  }
+
+  const populatedFields = ORDERED_FIELDS.filter(
+    (f) =>
+      activeMember[f.key]?.trim() !== '' ||
+      f.key === 'nameEn' ||
+      f.key === 'nameBn' ||
+      f.key === 'idNumber' ||
+      f.key === 'dateOfBirth'
+  );
+
+  const nonEmptyCount = populatedFields.filter(
+    (f) => activeMember[f.key]?.trim() !== ''
+  ).length;
+  const copiedCount = populatedFields.filter(
+    (f) =>
+      activeMember[f.key]?.trim() !== '' && activeMember.copiedKeys[f.key]
+  ).length;
+
+  // Next uncopied field for 1-tap Copy Next workflow
+  const nextFieldKey = SEQUENCE_PRIORITY.find(
+    (k) => activeMember[k]?.trim() !== '' && !activeMember.copiedKeys[k]
+  );
+  const nextFieldValue = nextFieldKey
+    ? nextFieldKey === 'dateOfBirth'
+      ? formatDobVariants(activeMember.dateOfBirth)?.slash ??
+        activeMember.dateOfBirth
+      : activeMember[nextFieldKey]
+    : '';
+
+  const nextMember =
+    members.length > 1
+      ? members[(Math.max(0, activeIndex) + 1) % members.length]
+      : null;
+
+  const dobVariants = formatDobVariants(activeMember.dateOfBirth);
+  const docLabel = t.docBadges[activeMember.documentType] ?? t.docBadges.OTHER;
+
+  const handleBatchCopyTsv = async () => {
+    const rows = members.map((m) =>
+      buildTsvRow(m, {
+        householdCode,
+        relationship: m.relationship,
+        mobile: m.mobile,
+      })
+    );
+    const ok = await copyToClipboard(rows.join('\n'));
+    if (ok) {
+      setBatchFlash('tsv');
+      setTimeout(() => setBatchFlash(null), 1500);
+    }
+  };
+
+  const handleBatchCopySummary = async () => {
+    const text = buildSummaryText(activeMember);
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setBatchFlash('summary');
+      setTimeout(() => setBatchFlash(null), 1500);
+    }
+  };
+
+  const handleApplyAddress = () => {
+    if (!activeMember.address.trim()) return;
+    onApplyAddressToAll(activeMember.address);
+    setBatchFlash('address_all');
+    setTimeout(() => setBatchFlash(null), 1600);
+  };
+
+  return (
+    <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-5">
+      {/* Shared Family Header & Household Holding Code */}
+      <div className="flex flex-col gap-3 pb-4 border-b border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">
+              {t.deckTitle}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5 tabular-nums">
+              <span>
+                {members.length}{' '}
+                {lang === 'bn' ? 'জন সদস্য' : members.length === 1 ? 'member' : 'members'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-emerald-800">{docLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {copiedCount}/{nonEmptyCount} {t.fieldsCopiedOf}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateMember({ ...activeMember, copiedKeys: {} })
+            }
+            className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{t.resetMarks}</span>
+          </button>
+        </div>
+
+        {/* Shared Household Code */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="flex-1">
+            <label
+              htmlFor="shared-household-code"
+              className="block text-xs font-medium text-slate-600 mb-1"
+            >
+              {t.householdCode}
+            </label>
+            <input
+              id="shared-household-code"
+              type="text"
+              value={householdCode}
+              onChange={(e) => onHouseholdCodeChange(e.target.value)}
+              placeholder="e.g. W4-H102"
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+          </div>
+
+          {members.length > 1 && activeMember.address.trim() && (
+            <button
+              type="button"
+              onClick={handleApplyAddress}
+              className="min-h-[44px] sm:mt-5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              {batchFlash === 'address_all' ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-700" />
+                  <span>{t.addressApplied}</span>
+                </>
+              ) : (
+                <>
+                  <MapPin className="w-4 h-4" />
+                  <span>{t.applyAddressAll}</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Member Switcher Tabs */}
+      {members.length > 0 && (
+        <div
+          role="tablist"
+          aria-label="Family members"
+          className="flex items-center gap-2 overflow-x-auto pb-1"
+        >
+          {members.map((m, idx) => {
+            const isActive = m.localId === activeMember.localId;
+            const mFields = ORDERED_FIELDS.filter(
+              (f) => m[f.key]?.trim() !== ''
+            );
+            const mCopied = mFields.filter(
+              (f) => m.copiedKeys[f.key]
+            ).length;
+            const mTotal = mFields.length;
+            const shortName =
+              (m.nameEn || m.nameBn || `${t.memberPrefix} ${idx + 1}`).split(
+                ' '
+              )[0];
+            const allDone = mTotal > 0 && mCopied >= Math.min(4, mTotal);
+
+            return (
+              <div
+                key={m.localId}
+                className={`inline-flex items-center rounded-xl border transition-colors shrink-0 ${
+                  isActive
+                    ? 'bg-slate-900 border-slate-900 text-white'
+                    : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => onSelectMember(m.localId)}
+                  className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-medium flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <span className="tabular-nums">
+                    {idx + 1}. {shortName}
+                  </span>
+                  <span
+                    className={`text-[11px] font-mono tabular-nums ${
+                      isActive
+                        ? 'text-emerald-300'
+                        : allDone
+                          ? 'text-emerald-700'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {mCopied}/{mTotal}
+                    {allDone ? ' ✓' : ''}
+                  </span>
+                </button>
+                {members.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveMember(m.localId)}
+                    aria-label={`Remove member ${idx + 1}`}
+                    className={`min-h-[44px] px-2 flex items-center justify-center rounded-r-xl transition-colors cursor-pointer ${
+                      isActive
+                        ? 'text-slate-300 hover:text-white'
+                        : 'text-slate-400 hover:text-rose-700'
+                    }`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* One-Tap Sequential Copy Next Bar */}
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          {nextFieldKey ? (
+            <>
+              <div className="text-xs font-medium text-emerald-800">
+                {t.copyNextBtn}: {t.fieldLabels[nextFieldKey]}
+              </div>
+              <div className="text-sm font-semibold text-slate-900 truncate mt-0.5 font-mono">
+                {nextFieldValue}
+              </div>
+            </>
+          ) : (
+            <div className="text-sm font-medium text-emerald-900">
+              {t.allCopiedHint} ✓
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {nextFieldKey ? (
+            <button
+              type="button"
+              onClick={() =>
+                handleCopy(activeMember, nextFieldKey, nextFieldValue)
+              }
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <Copy className="w-4 h-4" />
+              <span>{t.copyNextBtn}</span>
+            </button>
+          ) : nextMember ? (
+            <button
+              type="button"
+              onClick={() => onSelectMember(nextMember.localId)}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <span>{t.nextMemberBtn}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {activeMember.confidenceNote && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs sm:text-sm text-amber-900">
+          {activeMember.confidenceNote}
+        </div>
+      )}
+
+      {/* Active Member Field Rows */}
+      <div className="flex flex-col divide-y divide-slate-100">
+        {populatedFields.map(({ key, mono, multiline }) => {
+          const val = activeMember[key] ?? '';
+          const isCopied = Boolean(activeMember.copiedKeys[key]);
+          const isFlashing = lastFlashKey === `${activeMember.localId}:${key}`;
+
+          return (
+            <div
+              key={key}
+              className="py-3 first:pt-0 last:pb-0 flex flex-col gap-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor={`field-${activeMember.localId}-${key}`}
+                  className="text-xs font-medium text-slate-600"
+                >
+                  {t.fieldLabels[key]}
+                </label>
+                {isCopied && (
+                  <span className="text-xs font-medium text-emerald-700">
+                    {t.copiedLabel} ✓
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-stretch gap-2">
+                {multiline ? (
+                  <textarea
+                    id={`field-${activeMember.localId}-${key}`}
+                    rows={2}
+                    value={val}
+                    onChange={(e) =>
+                      onUpdateMember({
+                        ...activeMember,
+                        [key]: e.target.value,
+                      })
+                    }
+                    className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                ) : (
+                  <input
+                    id={`field-${activeMember.localId}-${key}`}
+                    type="text"
+                    value={val}
+                    onChange={(e) =>
+                      onUpdateMember({
+                        ...activeMember,
+                        [key]: e.target.value,
+                      })
+                    }
+                    className={`flex-1 min-w-0 min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                      mono ? 'font-mono tabular-nums tracking-tight' : ''
+                    }`}
+                  />
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleCopy(activeMember, key, val)}
+                  disabled={!val.trim()}
+                  className={`min-h-[48px] min-w-[92px] px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    isFlashing
+                      ? 'bg-emerald-700 text-white'
+                      : isCopied
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                        : 'bg-slate-900 hover:bg-slate-800 text-white'
+                  }`}
+                >
+                  {isFlashing || isCopied ? (
+                    <Check className="w-4 h-4" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
+                  <span>{isFlashing ? t.copiedLabel : t.copyBtn}</span>
+                </button>
+              </div>
+
+              {/* Format Helpers */}
+              {key === 'nameEn' && val.trim() && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        activeMember,
+                        'nameEn_upper',
+                        val.toUpperCase()
+                      )
+                    }
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 cursor-pointer"
+                  >
+                    {activeMember.copiedKeys['nameEn_upper'] ? '✓ ' : ''}
+                    UPPERCASE
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        activeMember,
+                        'nameEn_title',
+                        toTitleCase(val)
+                      )
+                    }
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 cursor-pointer"
+                  >
+                    {activeMember.copiedKeys['nameEn_title'] ? '✓ ' : ''}
+                    Title Case
+                  </button>
+                </div>
+              )}
+
+              {key === 'idNumber' && val.trim() && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        activeMember,
+                        'idNumber_digits',
+                        cleanIdDigits(val)
+                      )
+                    }
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                  >
+                    {activeMember.copiedKeys['idNumber_digits'] ? '✓ ' : ''}
+                    {cleanIdDigits(val)} ({cleanIdDigits(val).length} digits)
+                  </button>
+                </div>
+              )}
+
+              {key === 'dateOfBirth' && dobVariants && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        activeMember,
+                        'dob_slash',
+                        dobVariants.slash
+                      )
+                    }
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                  >
+                    {activeMember.copiedKeys['dob_slash'] ? '✓ ' : ''}
+                    {dobVariants.slash}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(activeMember, 'dob_dash', dobVariants.dash)
+                    }
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                  >
+                    {activeMember.copiedKeys['dob_dash'] ? '✓ ' : ''}
+                    {dobVariants.dash}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(activeMember, 'dob_day', dobVariants.day)
+                    }
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                  >
+                    {activeMember.copiedKeys['dob_day'] ? '✓ ' : ''}DD:{' '}
+                    {dobVariants.day}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(activeMember, 'dob_month', dobVariants.month)
+                    }
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                  >
+                    {activeMember.copiedKeys['dob_month'] ? '✓ ' : ''}MM:{' '}
+                    {dobVariants.month}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(activeMember, 'dob_year', dobVariants.year)
+                    }
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                  >
+                    {activeMember.copiedKeys['dob_year'] ? '✓ ' : ''}YYYY:{' '}
+                    {dobVariants.year}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Member Relation, Mobile & Batch Save */}
+      <div className="pt-4 border-t border-slate-200 flex flex-col gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {t.relationship}
+            </label>
+            <select
+              value={activeMember.relationship}
+              onChange={(e) =>
+                onUpdateMember({
+                  ...activeMember,
+                  relationship: e.target.value as RelationshipType,
+                })
+              }
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
+              <option value="Head">Head / খানা প্রধান</option>
+              <option value="Spouse">Spouse / স্বামী-স্ত্রী</option>
+              <option value="Child">Child / সন্তান</option>
+              <option value="Parent">Parent / পিতা-মাতা</option>
+              <option value="Sibling">Sibling / ভাই-বোন</option>
+              <option value="Other">Other / অন্যান্য</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {t.mobile}
+            </label>
+            <input
+              type="tel"
+              value={activeMember.mobile}
+              onChange={(e) =>
+                onUpdateMember({ ...activeMember, mobile: e.target.value })
+              }
+              placeholder="01XXXXXXXXX"
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+          </div>
+        </div>
+
+        <input
+          type="text"
+          value={activeMember.notes}
+          onChange={(e) =>
+            onUpdateMember({ ...activeMember, notes: e.target.value })
+          }
+          placeholder={t.notes}
+          className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+        />
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          {members.length > 1 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveWholeFamily();
+                  setBatchFlash('saved_all');
+                  setTimeout(() => setBatchFlash(null), 1800);
+                }}
+                className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {batchFlash === 'saved_all' ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>{t.savedSuccess}</span>
+                  </>
+                ) : (
+                  <>
+                    <BookmarkPlus className="w-4 h-4" />
+                    <span>
+                      {t.saveWholeFamily} ({members.length})
+                    </span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveMember(activeMember);
+                  setBatchFlash('saved_one');
+                  setTimeout(() => setBatchFlash(null), 1600);
+                }}
+                className="min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {batchFlash === 'saved_one' ? (
+                  <Check className="w-4 h-4 text-emerald-700" />
+                ) : (
+                  <BookmarkPlus className="w-4 h-4" />
+                )}
+                <span>{t.saveMember}</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onSaveMember(activeMember);
+                setBatchFlash('saved_one');
+                setTimeout(() => setBatchFlash(null), 1800);
+              }}
+              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {batchFlash === 'saved_one' ? (
+                <>
+                  <Check className="w-4 h-4" />
+                  <span>{t.savedSuccess}</span>
+                </>
+              ) : (
+                <>
+                  <BookmarkPlus className="w-4 h-4" />
+                  <span>{t.saveMember}</span>
+                </>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleBatchCopyTsv}
+            className="min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            {batchFlash === 'tsv' ? (
+              <Check className="w-4 h-4 text-emerald-700" />
+            ) : (
+              <FileSpreadsheet className="w-4 h-4" />
+            )}
+            <span>
+              {batchFlash === 'tsv'
+                ? t.copiedLabel
+                : members.length > 1
+                  ? `${t.copyTsvFamily} (${members.length})`
+                  : t.copyTsvSingle}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleBatchCopySummary}
+            className="min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            {batchFlash === 'summary' ? (
+              <Check className="w-4 h-4 text-emerald-700" />
+            ) : (
+              <Copy className="w-4 h-4" />
+            )}
+            <span>{batchFlash === 'summary' ? t.copiedLabel : t.copyAll}</span>
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+};

@@ -1,0 +1,328 @@
+import 'dotenv/config';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT =
+  process.env.NODE_ENV === 'production'
+    ? Number(process.env.PORT) || 3000
+    : 3000;
+
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
+const PERSON_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    documentType: {
+      type: Type.STRING,
+      description:
+        'Detected Bangladesh document category: NID_SMART, NID_OLD, BIRTH_CERTIFICATE, or OTHER.',
+    },
+    nameEn: {
+      type: Type.STRING,
+      description:
+        'Full name in English exactly as printed (empty string if absent).',
+    },
+    nameBn: {
+      type: Type.STRING,
+      description:
+        'Full name in Bangla Unicode script exactly as printed (empty string if absent).',
+    },
+    idNumber: {
+      type: Type.STRING,
+      description:
+        'Primary ID number: 10-digit Smart NID, 13 or 17-digit Old NID, or 17-digit Birth Registration Number. English ASCII digits 0-9 only, no spaces, and NEVER include camera date/time watermarks.',
+    },
+    pinNumber: {
+      type: Type.STRING,
+      description:
+        'Secondary PIN or 17-digit legacy ID if shown separately on card/barcode (English ASCII digits only, empty string if absent).',
+    },
+    dateOfBirth: {
+      type: Type.STRING,
+      description:
+        'Date of birth normalized strictly as YYYY-MM-DD using English ASCII digits (e.g. 1992-08-15). Empty string if unreadable.',
+    },
+    fatherNameBn: {
+      type: Type.STRING,
+      description: "Father's name in Bangla Unicode script if present.",
+    },
+    fatherNameEn: {
+      type: Type.STRING,
+      description: "Father's name in English if present.",
+    },
+    motherNameBn: {
+      type: Type.STRING,
+      description: "Mother's name in Bangla Unicode script if present.",
+    },
+    motherNameEn: {
+      type: Type.STRING,
+      description: "Mother's name in English if present.",
+    },
+    spouseNameBn: {
+      type: Type.STRING,
+      description:
+        'Spouse / Husband name in Bangla if printed (empty string if absent).',
+    },
+    gender: {
+      type: Type.STRING,
+      description: 'Gender: Male, Female, Other, or empty string if not stated.',
+    },
+    bloodGroup: {
+      type: Type.STRING,
+      description: 'Blood group (e.g. A+, O+, B+, AB-) if printed on NID back.',
+    },
+    birthPlace: {
+      type: Type.STRING,
+      description: 'Place of birth if printed.',
+    },
+    address: {
+      type: Type.STRING,
+      description:
+        'Full permanent or present address as printed on NID back or Birth Certificate (Bangla or English).',
+    },
+    issueDate: {
+      type: Type.STRING,
+      description:
+        'Issue or registration date normalized as YYYY-MM-DD if present.',
+    },
+    suggestedRelationship: {
+      type: Type.STRING,
+      description:
+        'Best inferred relationship within this family batch: Head, Spouse, Child, Parent, Sibling, or Other.',
+    },
+    confidenceNote: {
+      type: Type.STRING,
+      description:
+        'Short note only if any field on this person was blurry, glare-obscured, or missing. Empty string if clear.',
+    },
+  },
+  required: [
+    'documentType',
+    'nameEn',
+    'nameBn',
+    'idNumber',
+    'pinNumber',
+    'dateOfBirth',
+    'fatherNameBn',
+    'fatherNameEn',
+    'motherNameBn',
+    'motherNameEn',
+    'spouseNameBn',
+    'gender',
+    'bloodGroup',
+    'birthPlace',
+    'address',
+    'issueDate',
+    'suggestedRelationship',
+    'confidenceNote',
+  ],
+};
+
+const EXTRACTION_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    members: {
+      type: Type.ARRAY,
+      items: PERSON_SCHEMA,
+      description:
+        'Ordered array of every distinct person detected across all uploaded photos or text.',
+    },
+  },
+  required: ['members'],
+};
+
+const SYSTEM_INSTRUCTION = `You are a high-precision OCR and field extraction engine for Bangladesh National ID cards (Smart NID & Legacy Laminated NID) and Bangladesh Birth Registration Certificates (জন্ম নিবন্ধন সনদ / BRIS), built to assist enumerators during the Family Card 2026 census.
+
+Critical Rules:
+1. MULTI-CARD & MULTI-FILE EXTRACTION:
+   - You may receive 1 photo containing multiple ID cards laid side by side / top to bottom, OR multiple separate photos of different family members (and possibly front + back photos).
+   - Extract EVERY distinct person into the "members" array in top-to-bottom / photo order.
+   - If one image is the BACK side of an NID (showing ঠিকানা/Address, রক্তের গ্রুপ/Blood Group, জন্মস্থান/Place of Birth, Barcode PIN) and another image is the FRONT side of the same person, MERGE those details into that person's single object instead of creating a duplicate empty member.
+2. WATERMARK & NOISE GUARD:
+   - Ignore camera date/time watermarks stamped onto photos (for example "2026/11/21 08:21" printed near the bottom corner of a photo) — NEVER append watermark numbers to idNumber!
+   - Bangladesh Smart NID numbers are 10 digits; legacy NID numbers are 13 or 17 digits; Birth Registration Numbers are 17 digits.
+3. NORMALIZATION & ACCURACY:
+   - Never guess or fabricate missing text. Leave unreadable or absent fields as "".
+   - Convert ALL Bangla numerals (০১২৩৪৫৬৭৮৯) inside idNumber, pinNumber, dateOfBirth, and issueDate into standard English ASCII digits (0123456789).
+   - Normalize dateOfBirth and issueDate strictly to YYYY-MM-DD (e.g. "13 Mar 1999" -> "1999-03-13", "০৫/০৩/১৯৮৭" -> "1987-03-05").
+   - Preserve Bangla script (Unicode) faithfully for Bangla names, parent names, and addresses.
+4. LABELS & RELATIONSHIPS:
+   - On Bangladesh NID cards: "পিতা" = Father, "মাতা" = Mother, "স্বামী" = Husband/Spouse, "রক্তের গ্রুপ" = Blood Group, "জন্মস্থান" = Place of Birth, "ঠিকানা" = Address.
+   - On Bangladesh Birth Certificates (জন্ম নিবন্ধন সনদ): extract both Bangla and English versions of person name, father's name, and mother's name when printed.
+   - Cross-check parent/spouse names across the cards in the batch to populate suggestedRelationship ("Head", "Spouse", "Child", "Parent", "Sibling", or "Other"). For example, if Person A's father/mother match Person B and Person C in the same batch, B/C are likely Head/Spouse and A is Child.`;
+
+interface ExtractRequestBody {
+  images?: Array<{ data: string; mimeType: string }>;
+  rawText?: string;
+  docTypeHint?: 'auto' | 'nid' | 'birth_certificate';
+}
+
+async function generateWithRetry(
+  parts: Array<{ inlineData?: { data: string; mimeType: string }; text?: string }>,
+  retries = 2
+) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: { parts },
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: EXTRACTION_SCHEMA,
+        },
+      });
+    } catch (err: unknown) {
+      lastError = err;
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status)
+          : 0;
+      if (attempt < retries && (status === 429 || status === 503 || status >= 500)) {
+        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '25mb' }));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true });
+  });
+
+  app.post('/api/extract', async (req: Request, res: Response) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({
+          error: 'GEMINI_API_KEY is not configured on the server.',
+        });
+      }
+
+      const { images = [], rawText = '', docTypeHint = 'auto' } =
+        (req.body ?? {}) as ExtractRequestBody;
+
+      if (images.length === 0 && !rawText.trim()) {
+        return res.status(400).json({
+          error: 'Please capture or upload at least one document photo, or paste card text.',
+        });
+      }
+
+      const parts: Array<{
+        inlineData?: { data: string; mimeType: string };
+        text?: string;
+      }> = [];
+
+      for (const img of images.slice(0, 8)) {
+        if (img?.data && img?.mimeType) {
+          const base64Clean = img.data.includes(',')
+            ? img.data.split(',')[1]
+            : img.data;
+          parts.push({
+            inlineData: {
+              mimeType: img.mimeType,
+              data: base64Clean,
+            },
+          });
+        }
+      }
+
+      const hintText =
+        docTypeHint === 'nid'
+          ? 'Document hint: Bangladesh National IDs (NID / Smart Cards).'
+          : docTypeHint === 'birth_certificate'
+            ? 'Document hint: Bangladesh Birth Registration Certificates (জন্ম নিবন্ধন সনদ).'
+            : 'Document hint: Auto-detect Bangladesh NIDs or Birth Certificates.';
+
+      const promptSegments = [
+        hintText,
+        'Detect every distinct person across the provided images/text and return them in the "members" array.',
+      ];
+      if (rawText.trim()) {
+        promptSegments.push(`Pasted text / barcode content:\n${rawText.trim()}`);
+      }
+
+      parts.push({ text: promptSegments.join('\n\n') });
+
+      const response = await generateWithRetry(parts);
+      const rawTextOut = (response.text ?? '{"members":[]}')
+        .trim()
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      const parsed = JSON.parse(rawTextOut) as { members?: unknown[] };
+      const members = Array.isArray(parsed?.members) ? parsed.members : [];
+
+      return res.json({ members });
+    } catch (err: unknown) {
+      console.error('Extraction error:', err);
+      const message =
+        err instanceof Error ? err.message : 'Failed to extract document fields.';
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status) || 500
+          : 500;
+      return res.status(status).json({ error: message });
+    }
+  });
+
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/api')) {
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status) || 500
+          : 500;
+      const message =
+        err instanceof Error ? err.message : 'Internal server error.';
+      res.status(status).json({ error: message });
+      return;
+    }
+    next(err);
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`FamilyCard Scan & Copy server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();
