@@ -170,34 +170,65 @@ interface ExtractRequestBody {
   docTypeHint?: 'auto' | 'nid' | 'birth_certificate';
 }
 
+async function callExtractionModel(
+  model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite',
+  parts: Array<{ inlineData?: { data: string; mimeType: string }; text?: string }>
+) {
+  const thinkingLevel =
+    model === 'gemini-3.1-flash-lite'
+      ? ThinkingLevel.MINIMAL
+      : ThinkingLevel.LOW;
+
+  return ai.models.generateContent({
+    model,
+    contents: { parts },
+    config: {
+      systemInstruction: SYSTEM_INSTRUCTION,
+      thinkingConfig: { thinkingLevel },
+      responseMimeType: 'application/json',
+      responseSchema: EXTRACTION_SCHEMA,
+    },
+  });
+}
+
+function getHttpStatus(err: unknown): number {
+  if (typeof err === 'object' && err !== null && 'status' in err) {
+    return Number((err as { status?: number }).status) || 0;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (msg.includes('"code":429') || msg.includes('RESOURCE_EXHAUSTED')) {
+    return 429;
+  }
+  return 0;
+}
+
 async function generateWithRetry(
   parts: Array<{ inlineData?: { data: string; mimeType: string }; text?: string }>,
-  retries = 2
+  retries = 1
 ) {
+  const models: Array<'gemini-4-hydrogen' | 'gemini-3.1-flash-lite'> = [
+    'gemini-4-hydrogen',
+    'gemini-3.1-flash-lite',
+  ];
+
   let lastError: unknown;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      return await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: { parts },
-        config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: EXTRACTION_SCHEMA,
-        },
-      });
-    } catch (err: unknown) {
-      lastError = err;
-      const status =
-        typeof err === 'object' && err !== null && 'status' in err
-          ? Number((err as { status?: number }).status)
-          : 0;
-      if (attempt < retries && (status === 429 || status === 503 || status >= 500)) {
-        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
-        continue;
+  for (const model of models) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await callExtractionModel(model, parts);
+      } catch (err: unknown) {
+        lastError = err;
+        const status = getHttpStatus(err);
+        // On 429 (per-model quota exhausted), immediately try fallback model instead of retrying same model
+        if (status === 429) {
+          break;
+        }
+        if (attempt < retries && (status === 503 || status >= 500)) {
+          await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+          continue;
+        }
+        throw err;
       }
-      throw err;
     }
   }
   throw lastError;
@@ -277,12 +308,15 @@ async function startServer() {
       return res.json({ members });
     } catch (err: unknown) {
       console.error('Extraction error:', err);
+      const status = getHttpStatus(err) || 500;
+      if (status === 429) {
+        return res.status(429).json({
+          error:
+            'Daily free-tier API quota reached. Wait for quota reset, batch 3–4 cards in one scan to save requests, or upgrade to a billing-enabled Gemini API key.',
+        });
+      }
       const message =
         err instanceof Error ? err.message : 'Failed to extract document fields.';
-      const status =
-        typeof err === 'object' && err !== null && 'status' in err
-          ? Number((err as { status?: number }).status) || 500
-          : 500;
       return res.status(status).json({ error: message });
     }
   });
@@ -326,3 +360,4 @@ async function startServer() {
 }
 
 startServer();
+  
