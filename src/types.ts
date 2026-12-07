@@ -51,6 +51,7 @@ export interface ExtractedPerson {
   sourceImageIndex?: number;
   addressImageIndex?: number;
   cardRotation?: number;
+  addressRotation?: number;
   fieldBoxes?: FieldBoxes;
 }
 

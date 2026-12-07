@@ -29,6 +29,7 @@ export const COPY_TEXT = {
     addToFamilyBtn: 'Add to Current Family',
     extracting: 'Reading cards...',
     clearAll: 'Clear Tray',
+    rotatePhoto: 'Rotate 90°',
     deckTitle: 'Family Copy Deck',
     deckEmptyTitle: 'No family members scanned yet',
     deckEmptyDesc:
@@ -112,6 +113,7 @@ export const COPY_TEXT = {
     addToFamilyBtn: 'চলতি পরিবারে যোগ করুন',
     extracting: 'তথ্য পড়া হচ্ছে...',
     clearAll: 'মুছুন',
+    rotatePhoto: '৯০° ঘোরান',
     deckTitle: 'ফ্যামিলি কপি ডেক',
     deckEmptyTitle: 'এখনো কোনো সদস্য স্ক্যান করা হয়নি',
     deckEmptyDesc:

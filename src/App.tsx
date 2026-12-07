@@ -12,7 +12,10 @@ import {
   SnippetKey,
   UiLanguage,
 } from './types';
-import { extractFieldSnippetsForMembers } from './utils/formatters';
+import {
+  extractFieldSnippetsForMembers,
+  rotateImageDataUrl,
+} from './utils/formatters';
 
 const STORAGE_KEY = 'familycard_census_records_v1';
 const LANG_STORAGE_KEY = 'familycard_ui_lang_v1';
@@ -115,49 +118,154 @@ export default function App() {
     setActiveView('scan');
   };
 
+  const handleRotateImage = async (id: string) => {
+    const target = images.find((item) => item.id === id);
+    if (!target) return;
+    const rotated = await rotateImageDataUrl(target.data, 90);
+    setImages((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? { ...item, data: rotated.data, mimeType: rotated.mimeType }
+          : item
+      )
+    );
+  };
+
+  const callExtractApi = async (
+    targetImages: ImageSlot[]
+  ): Promise<{ members: ExtractedPerson[]; imageRotations: number[] }> => {
+    const res = await fetch('/api/extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        images: targetImages.map((img) => ({
+          data: img.data,
+          mimeType: img.mimeType,
+        })),
+        rawText,
+        docTypeHint,
+      }),
+    });
+
+    const rawBody = await res.text();
+    let payload: {
+      members?: ExtractedPerson[];
+      imageRotations?: number[];
+      error?: string;
+    } | null = null;
+    try {
+      payload = rawBody ? JSON.parse(rawBody) : null;
+    } catch {
+      const looksLikeHtml =
+        rawBody.trimStart().startsWith('<') ||
+        res.headers.get('content-type')?.includes('text/html');
+      if (looksLikeHtml) {
+        throw new Error(
+          `Extraction API returned an HTML page (HTTP ${res.status}). Please reload the page and try again.`
+        );
+      }
+      throw new Error(
+        `Unexpected server response (HTTP ${res.status}). Please try again.`
+      );
+    }
+
+    if (!res.ok) {
+      throw new Error(
+        payload?.error || `Extraction failed (HTTP ${res.status}).`
+      );
+    }
+
+    return {
+      members: Array.isArray(payload?.members) ? payload.members : [],
+      imageRotations: Array.isArray(payload?.imageRotations)
+        ? payload.imageRotations
+        : [],
+    };
+  };
+
+  const resolveNeededRotations = (
+    count: number,
+    imageRotations: number[],
+    detectedMembers: ExtractedPerson[]
+  ): number[] => {
+    const normalizeDeg = (deg: unknown): number => {
+      const n = ((Math.round(Number(deg)) % 360) + 360) % 360;
+      return n === 90 || n === 180 || n === 270 ? n : 0;
+    };
+
+    const result = Array.from({ length: count }, (_, idx) =>
+      normalizeDeg(imageRotations[idx] ?? 0)
+    );
+
+    for (const m of detectedMembers) {
+      if (
+        typeof m.sourceImageIndex === 'number' &&
+        m.sourceImageIndex >= 0 &&
+        m.sourceImageIndex < count &&
+        result[m.sourceImageIndex] === 0
+      ) {
+        result[m.sourceImageIndex] = normalizeDeg(m.cardRotation);
+      }
+      if (
+        typeof m.addressImageIndex === 'number' &&
+        m.addressImageIndex >= 0 &&
+        m.addressImageIndex < count &&
+        result[m.addressImageIndex] === 0
+      ) {
+        result[m.addressImageIndex] = normalizeDeg(m.addressRotation);
+      }
+    }
+
+    return result;
+  };
+
   const handleExtract = async (mode: 'replace' | 'append') => {
     setError(null);
     setIsExtracting(true);
     try {
-      const res = await fetch('/api/extract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          images: images.map((img) => ({
-            data: img.data,
-            mimeType: img.mimeType,
-          })),
-          rawText,
-          docTypeHint,
-        }),
-      });
+      const pass1 = await callExtractApi(images);
+      let activeImages = images;
+      let incoming = pass1.members;
 
-      const rawBody = await res.text();
-      let payload: { members?: ExtractedPerson[]; error?: string } | null =
-        null;
-      try {
-        payload = rawBody ? JSON.parse(rawBody) : null;
-      } catch {
-        const looksLikeHtml =
-          rawBody.trimStart().startsWith('<') ||
-          res.headers.get('content-type')?.includes('text/html');
-        if (looksLikeHtml) {
-          throw new Error(
-            `Extraction API returned an HTML page (HTTP ${res.status}). Please reload the page and try again.`
+      if (images.length > 0) {
+        const rotations = resolveNeededRotations(
+          images.length,
+          pass1.imageRotations,
+          pass1.members
+        );
+        const needsRotation = rotations.some((deg) => deg !== 0);
+
+        if (needsRotation) {
+          const uprightImages = await Promise.all(
+            images.map(async (img, idx) => {
+              const deg = rotations[idx] ?? 0;
+              if (deg === 0) return img;
+              const rotated = await rotateImageDataUrl(img.data, deg);
+              return {
+                ...img,
+                data: rotated.data,
+                mimeType: rotated.mimeType,
+              };
+            })
           );
+
+          // Reflect upright images in the tray
+          setImages(uprightImages);
+
+          try {
+            const pass2 = await callExtractApi(uprightImages);
+            if (pass2.members.length > 0) {
+              activeImages = uprightImages;
+              incoming = pass2.members;
+            }
+          } catch {
+            // If Pass 2 fails (e.g. rate limit), keep Pass 1 results using original images
+            activeImages = images;
+            incoming = pass1.members;
+          }
         }
-        throw new Error(
-          `Unexpected server response (HTTP ${res.status}). Please try again.`
-        );
       }
 
-      if (!res.ok) {
-        throw new Error(
-          payload?.error || `Extraction failed (HTTP ${res.status}).`
-        );
-      }
-
-      const incoming = Array.isArray(payload?.members) ? payload.members : [];
       if (incoming.length === 0) {
         throw new Error(
           lang === 'bn'
@@ -168,7 +276,7 @@ export default function App() {
 
       const snippetsList = await extractFieldSnippetsForMembers(
         incoming,
-        images.map((img) => img.data)
+        activeImages.map((img) => img.data)
       );
 
       const drafts = incoming.map((p, idx) =>
@@ -430,6 +538,7 @@ export default function App() {
                 onRemoveImage={(id) =>
                   setImages((prev) => prev.filter((item) => item.id !== id))
                 }
+                onRotateImage={handleRotateImage}
                 onRawTextChange={setRawText}
                 onExtract={handleExtract}
                 onClearTray={() => {

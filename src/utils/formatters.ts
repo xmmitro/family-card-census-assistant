@@ -115,8 +115,8 @@ function triggerHaptic() {
 
 export async function compressImageToDataUrl(
   file: File,
-  maxDimension = 1600,
-  quality = 0.85
+  maxDimension = 2048,
+  quality = 0.9
 ): Promise<{ data: string; mimeType: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -154,6 +154,55 @@ export async function compressImageToDataUrl(
     };
     reader.readAsDataURL(file);
   });
+}
+
+export async function rotateImageDataUrl(
+  dataUrl: string,
+  degrees: number
+): Promise<{ data: string; mimeType: string }> {
+  const rot = ((Math.round(degrees) % 360) + 360) % 360;
+  if (rot === 0) {
+    return { data: dataUrl, mimeType: 'image/jpeg' };
+  }
+
+  const img = await loadDecodedImage(dataUrl);
+  if (!img) {
+    return { data: dataUrl, mimeType: 'image/jpeg' };
+  }
+
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const isRightAngle = rot === 90 || rot === 270;
+  const outW = isRightAngle ? h : w;
+  const outH = isRightAngle ? w : h;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { data: dataUrl, mimeType: 'image/jpeg' };
+  }
+
+  ctx.save();
+  if (rot === 90) {
+    ctx.translate(outW, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(img, 0, 0, w, h);
+  } else if (rot === 180) {
+    ctx.translate(outW, outH);
+    ctx.rotate(Math.PI);
+    ctx.drawImage(img, 0, 0, w, h);
+  } else if (rot === 270) {
+    ctx.translate(0, outH);
+    ctx.rotate(-Math.PI / 2);
+    ctx.drawImage(img, 0, 0, w, h);
+  } else {
+    ctx.drawImage(img, 0, 0, w, h);
+  }
+  ctx.restore();
+
+  return { data: canvas.toDataURL('image/jpeg', 0.92), mimeType: 'image/jpeg' };
 }
 
 export function buildTsvRow(
@@ -287,21 +336,35 @@ function cropBoxToDataUrl(
   canvas: HTMLCanvasElement
 ): string | undefined {
   if (!Array.isArray(box) || box.length !== 4) return undefined;
-  const [rawYMin, rawXMin, rawYMax, rawXMax] = box.map(Number);
+  const [n0, n1, n2, n3] = box.map(Number);
   if (
-    !Number.isFinite(rawYMin) ||
-    !Number.isFinite(rawXMin) ||
-    !Number.isFinite(rawYMax) ||
-    !Number.isFinite(rawXMax)
+    !Number.isFinite(n0) ||
+    !Number.isFinite(n1) ||
+    !Number.isFinite(n2) ||
+    !Number.isFinite(n3)
   ) {
     return undefined;
   }
-  if (rawYMax <= rawYMin || rawXMax <= rawXMin) return undefined;
-  if (rawXMax - rawXMin < 10 || rawYMax - rawYMin < 5) return undefined;
 
-  // Add generous vertical margin so minor box offsets still show the full line cleanly
-  const padX = Math.max(10, (rawXMax - rawXMin) * 0.08);
-  const padY = Math.max(10, (rawYMax - rawYMin) * 0.28);
+  const rawYMin = Math.max(0, Math.min(n0, n2));
+  const rawYMax = Math.min(1000, Math.max(n0, n2));
+  const rawXMin = Math.max(0, Math.min(n1, n3));
+  const rawXMax = Math.min(1000, Math.max(n1, n3));
+
+  const boxW = rawXMax - rawXMin;
+  const boxH = rawYMax - rawYMin;
+  if (boxW < 5 || boxH < 5) return undefined;
+
+  const rot = ((Math.round(rotationDeg) % 360) + 360) % 360;
+  const isRightAngle = rot === 90 || rot === 270;
+
+  // Apply generous padding along the text line-height axis and moderate padding along line length
+  const padX = isRightAngle
+    ? Math.max(12, boxW * 0.3)
+    : Math.max(10, boxW * 0.08);
+  const padY = isRightAngle
+    ? Math.max(10, boxH * 0.08)
+    : Math.max(12, boxH * 0.3);
 
   const ymin = Math.max(0, rawYMin - padY);
   const xmin = Math.max(0, rawXMin - padX);
@@ -313,12 +376,9 @@ function cropBoxToDataUrl(
   const sw = Math.max(1, ((xmax - xmin) / 1000) * img.naturalWidth);
   const sh = Math.max(1, ((ymax - ymin) / 1000) * img.naturalHeight);
 
-  const rot = ((rotationDeg % 360) + 360) % 360;
-  const isRightAngle = rot === 90 || rot === 270;
-
   const targetRawW = isRightAngle ? sh : sw;
   const targetRawH = isRightAngle ? sw : sh;
-  const maxOut = 460;
+  const maxOut = 640;
   const scale = targetRawW > maxOut ? maxOut / targetRawW : 1;
 
   const outW = Math.max(1, Math.round(targetRawW * scale));
@@ -347,7 +407,7 @@ function cropBoxToDataUrl(
   }
   ctx.restore();
 
-  return canvas.toDataURL('image/jpeg', 0.85);
+  return canvas.toDataURL('image/jpeg', 0.9);
 }
 
 export async function extractFieldSnippetsForMembers(
@@ -402,7 +462,12 @@ export async function extractFieldSnippetsForMembers(
         : mainIdx;
     const addrImg = decodedImages[addrIdx];
     if (addrImg && boxes.address) {
-      const addrRot = addrIdx === mainIdx ? rotation : 0;
+      const addrRot =
+        typeof person.addressRotation === 'number'
+          ? person.addressRotation
+          : addrIdx === mainIdx
+            ? rotation
+            : 0;
       const addrUrl = cropBoxToDataUrl(
         addrImg,
         boxes.address,

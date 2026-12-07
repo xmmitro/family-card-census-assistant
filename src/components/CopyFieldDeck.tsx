@@ -533,12 +533,16 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                         ? 'বড় করে দেখতে ট্যাপ করুন'
                         : 'Tap to enlarge'
                     }
-                    className="sm:w-44 md:w-52 shrink-0 min-h-[44px] max-h-14 rounded-xl border border-slate-200 bg-slate-50 hover:border-emerald-400 px-1.5 py-1 flex items-center justify-center overflow-hidden transition-colors cursor-pointer"
+                    className={`sm:w-44 md:w-52 shrink-0 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 hover:border-emerald-400 px-1.5 py-1 flex items-center justify-center overflow-hidden transition-colors cursor-pointer ${
+                      multiline ? 'max-h-20' : 'max-h-14'
+                    }`}
                   >
                     <img
                       src={snippetUrl}
                       alt={`${t.fieldLabels[key]} reference`}
-                      className="max-h-11 w-auto max-w-full object-contain"
+                      className={`w-auto max-w-full object-contain ${
+                        multiline ? 'max-h-16' : 'max-h-11'
+                      }`}
                     />
                   </button>
                 )}

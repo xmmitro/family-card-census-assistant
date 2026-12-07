@@ -6,6 +6,7 @@ import {
   Loader2,
   Plus,
   RotateCcw,
+  RotateCw,
   ScanLine,
   X,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ interface CapturePanelProps {
   rawText: string;
   onAddImages: (newImages: ImageSlot[]) => void;
   onRemoveImage: (id: string) => void;
+  onRotateImage: (id: string) => void;
   onRawTextChange: (text: string) => void;
   onExtract: (mode: 'replace' | 'append') => void;
   onClearTray: () => void;
@@ -45,6 +47,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
   rawText,
   onAddImages,
   onRemoveImage,
+  onRotateImage,
   onRawTextChange,
   onExtract,
   onClearTray,
@@ -304,16 +307,25 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               {images.map((img, index) => (
                 <div
                   key={img.id}
-                  className="relative group rounded-xl overflow-hidden border border-slate-200 bg-white aspect-[4/3]"
+                  className="relative group rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[4/3]"
                 >
                   <img
                     src={img.data}
                     alt={`Document photo ${index + 1}`}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain"
                   />
                   <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[11px] font-mono tabular-nums">
                     #{index + 1}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => onRotateImage(img.id)}
+                    title={t.rotatePhoto}
+                    aria-label={`${t.rotatePhoto} ${index + 1}`}
+                    className="absolute top-1 right-10 min-w-[32px] min-h-[32px] rounded-lg bg-slate-900/80 hover:bg-emerald-700 text-white flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => onRemoveImage(img.id)}

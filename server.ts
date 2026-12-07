@@ -121,12 +121,17 @@ const PERSON_SCHEMA = {
     cardRotation: {
       type: Type.INTEGER,
       description:
-        'Clockwise degrees (0, 90, 180, or 270) needed to rotate this card upright for reading.',
+        'Clockwise degrees (0, 90, 180, or 270) needed to rotate this front card upright: 0 = already upright; 90 = text reads bottom-to-top (top edge of card is on the LEFT); 180 = upside-down; 270 = text reads top-to-bottom (top edge of card is on the RIGHT).',
+    },
+    addressRotation: {
+      type: Type.INTEGER,
+      description:
+        'Clockwise degrees (0, 90, 180, or 270) needed to rotate the image containing the address (addressImageIndex) upright, using the same clockwise rule.',
     },
     fieldBoxes: {
       type: Type.OBJECT,
       description:
-        'Normalized [ymin, xmin, ymax, xmax] integer coordinates (0 to 1000 scale on the raw image) tightly enclosing each printed field value (empty array [] if not visible).',
+        'Normalized [ymin, xmin, ymax, xmax] integer coordinates (0 to 1000 scale on the RAW unrotated image) tightly enclosing each printed field value (empty array [] if not visible).',
       properties: {
         nameEn: { type: Type.ARRAY, items: { type: Type.INTEGER } },
         nameBn: { type: Type.ARRAY, items: { type: Type.INTEGER } },
@@ -160,6 +165,7 @@ const PERSON_SCHEMA = {
     'sourceImageIndex',
     'addressImageIndex',
     'cardRotation',
+    'addressRotation',
     'fieldBoxes',
   ],
 };
@@ -167,6 +173,12 @@ const PERSON_SCHEMA = {
 const EXTRACTION_SCHEMA = {
   type: Type.OBJECT,
   properties: {
+    imageRotations: {
+      type: Type.ARRAY,
+      items: { type: Type.INTEGER },
+      description:
+        'Ordered array matching the input images (one entry per uploaded image): clockwise degrees (0, 90, 180, or 270) needed to rotate each image so its document text reads upright. 0 = upright, 90 = top edge of card is on the LEFT (reads bottom-to-top), 180 = upside-down, 270 = top edge of card is on the RIGHT (reads top-to-bottom).',
+    },
     members: {
       type: Type.ARRAY,
       items: PERSON_SCHEMA,
@@ -174,7 +186,7 @@ const EXTRACTION_SCHEMA = {
         'Ordered array of every distinct person detected across all uploaded photos or text.',
     },
   },
-  required: ['members'],
+  required: ['imageRotations', 'members'],
 };
 
 const SYSTEM_INSTRUCTION = `You are a high-precision OCR and field extraction engine for Bangladesh National ID cards (Smart NID & Legacy Laminated NID) and Bangladesh Birth Registration Certificates (জন্ম নিবন্ধন সনদ / BRIS), built to assist enumerators during the Family Card 2026 census.
@@ -196,16 +208,21 @@ Critical Rules:
    - On Bangladesh NID cards: "পিতা" = Father, "মাতা" = Mother, "স্বামী" = Husband/Spouse, "রক্তের গ্রুপ" = Blood Group, "জন্মস্থান" = Place of Birth, "ঠিকানা" = Address.
    - On Bangladesh Birth Certificates (জন্ম নিবন্ধন সনদ): extract both Bangla and English versions of person name, father's name, and mother's name when printed.
    - Cross-check parent/spouse names across the cards in the batch to populate suggestedRelationship ("Head", "Spouse", "Child", "Parent", "Sibling", or "Other").
-5. SIDE-BY-SIDE FIELD CROPPING COORDINATES:
+5. ORIENTATION & SIDE-BY-SIDE FIELD CROPPING COORDINATES:
+   - First determine imageRotations for each uploaded image (0-based order):
+     * 0 = text is upright (horizontal, left-to-right, top edge of card at the top).
+     * 90 = text is vertical reading bottom-to-top (top edge of card is on the LEFT side of the image) — needs 90° clockwise rotation.
+     * 180 = upside-down — needs 180° rotation.
+     * 270 = text is vertical reading top-to-bottom (top edge of card is on the RIGHT side of the image) — needs 270° clockwise (90° counter-clockwise) rotation.
    - Set sourceImageIndex (0-based index of the image with this person's main card) and addressImageIndex (0-based index of the image containing this person's address, or -1 if absent).
-   - Set cardRotation to 0, 90, 180, or 270 (clockwise rotation needed so the card text reads upright).
-   - Inside fieldBoxes, provide tight [ymin, xmin, ymax, xmax] bounding boxes on a 0..1000 scale of the raw image enclosing the exact printed text line for each visible field:
+   - Set cardRotation (for sourceImageIndex) and addressRotation (for addressImageIndex, or 0 if absent) using the same 0/90/180/270 clockwise rule.
+   - Inside fieldBoxes, provide tight [ymin, xmin, ymax, xmax] bounding boxes on a 0..1000 scale of the RAW image as provided (do NOT swap axes or transform into upright coordinates: ymin/ymax are ALWAYS vertical top-to-bottom 0..1000 of the raw image, and xmin/xmax are ALWAYS horizontal left-to-right 0..1000 of the raw image):
      * nameBn: the Bangla name line ("নাম: ...")
      * nameEn: the English name line ("Name: ...")
-     * fatherName: the Father line ("পিতা: ..." — which sits BELOW Name, never on the same row as Name!)
+     * fatherName: the Father line ("পিতা: ..." — distinct line from Name)
      * motherName: the Mother line ("মাতা: ...")
-     * dateOfBirth: the Date of Birth line ("Date of Birth: ..." — distinct row ABOVE the NID/ID number!)
-     * idNumber: the ID/NID/Registration number line ("ID NO:" / "NID No:" / "Birth Registration Number:" — distinct row BELOW Date of Birth!)
+     * dateOfBirth: the Date of Birth line ("Date of Birth: ...")
+     * idNumber: the ID/NID/Registration number line ("ID NO:" / "NID No:" / "Birth Registration Number:")
      * address: the Address block (or [] if not visible).`;
 
 interface ExtractRequestBody {
@@ -220,8 +237,8 @@ async function callExtractionModel(
 ) {
   const thinkingLevel =
     model === 'gemini-3.1-flash-lite'
-      ? ThinkingLevel.MINIMAL
-      : ThinkingLevel.LOW;
+      ? ThinkingLevel.LOW
+      : ThinkingLevel.MEDIUM;
 
   return ai.models.generateContent({
     model,
@@ -340,16 +357,25 @@ async function startServer() {
       parts.push({ text: promptSegments.join('\n\n') });
 
       const response = await generateWithRetry(parts);
-      const rawTextOut = (response.text ?? '{"members":[]}')
+      const rawTextOut = (response.text ?? '{"imageRotations":[],"members":[]}')
         .trim()
         .replace(/^```json\s*/i, '')
         .replace(/^```\s*/i, '')
         .replace(/\s*```$/i, '')
         .trim();
-      const parsed = JSON.parse(rawTextOut) as { members?: unknown[] };
+      const parsed = JSON.parse(rawTextOut) as {
+        imageRotations?: unknown[];
+        members?: unknown[];
+      };
       const members = Array.isArray(parsed?.members) ? parsed.members : [];
+      const imageRotations = Array.isArray(parsed?.imageRotations)
+        ? parsed.imageRotations.map((deg) => {
+            const n = Number(deg);
+            return n === 90 || n === 180 || n === 270 ? n : 0;
+          })
+        : [];
 
-      return res.json({ members });
+      return res.json({ members, imageRotations });
     } catch (err: unknown) {
       console.error('Extraction error:', err);
       const status = getHttpStatus(err) || 500;
