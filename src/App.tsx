@@ -9,8 +9,10 @@ import {
   ExtractedPerson,
   FamilyMemberDraft,
   RelationshipType,
+  SnippetKey,
   UiLanguage,
 } from './types';
+import { extractFieldSnippetsForMembers } from './utils/formatters';
 
 const STORAGE_KEY = 'familycard_census_records_v1';
 const LANG_STORAGE_KEY = 'familycard_ui_lang_v1';
@@ -28,7 +30,8 @@ const VALID_RELATIONSHIPS: RelationshipType[] = [
 
 function toDraft(
   person: ExtractedPerson,
-  fallbackIndex: number
+  fallbackIndex: number,
+  fieldSnippets?: Partial<Record<SnippetKey, string>>
 ): FamilyMemberDraft {
   const suggested = VALID_RELATIONSHIPS.includes(
     person.suggestedRelationship as RelationshipType
@@ -47,6 +50,7 @@ function toDraft(
     mobile: '',
     notes: '',
     copiedKeys: {},
+    fieldSnippets,
   };
 }
 
@@ -162,8 +166,17 @@ export default function App() {
         );
       }
 
+      const snippetsList = await extractFieldSnippetsForMembers(
+        incoming,
+        images.map((img) => img.data)
+      );
+
       const drafts = incoming.map((p, idx) =>
-        toDraft(p, mode === 'append' ? members.length + idx : idx)
+        toDraft(
+          p,
+          mode === 'append' ? members.length + idx : idx,
+          snippetsList[idx]
+        )
       );
 
       if (mode === 'append' && members.length > 0) {

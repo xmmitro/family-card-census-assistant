@@ -108,6 +108,35 @@ const PERSON_SCHEMA = {
       description:
         'Short note only if any field on this person was blurry, glare-obscured, or missing. Empty string if clear.',
     },
+    sourceImageIndex: {
+      type: Type.INTEGER,
+      description:
+        '0-based index of the uploaded image containing this person front card / main details (-1 if from text only).',
+    },
+    addressImageIndex: {
+      type: Type.INTEGER,
+      description:
+        '0-based index of the uploaded image containing the address field (-1 if no address image).',
+    },
+    cardRotation: {
+      type: Type.INTEGER,
+      description:
+        'Clockwise degrees (0, 90, 180, or 270) needed to rotate this card upright for reading.',
+    },
+    fieldBoxes: {
+      type: Type.OBJECT,
+      description:
+        'Normalized [ymin, xmin, ymax, xmax] integer coordinates (0 to 1000 scale on the raw image) tightly enclosing each printed field value (empty array [] if not visible).',
+      properties: {
+        nameEn: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+        nameBn: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+        idNumber: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+        dateOfBirth: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+        fatherName: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+        motherName: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+        address: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+      },
+    },
   },
   required: [
     'documentType',
@@ -128,6 +157,10 @@ const PERSON_SCHEMA = {
     'issueDate',
     'suggestedRelationship',
     'confidenceNote',
+    'sourceImageIndex',
+    'addressImageIndex',
+    'cardRotation',
+    'fieldBoxes',
   ],
 };
 
@@ -155,14 +188,25 @@ Critical Rules:
    - Ignore camera date/time watermarks stamped onto photos (for example "2026/11/21 08:21" printed near the bottom corner of a photo) — NEVER append watermark numbers to idNumber!
    - Bangladesh Smart NID numbers are 10 digits; legacy NID numbers are 13 or 17 digits; Birth Registration Numbers are 17 digits.
 3. NORMALIZATION & ACCURACY:
-   - Never guess or fabricate missing text. Leave unreadable or absent fields as "".
+   - Never guess, fabricate, or transliterate missing text. If a field (such as fatherNameEn or motherNameEn) is NOT explicitly printed in English on that card, leave it as ""!
    - Convert ALL Bangla numerals (০১২৩৪৫৬৭৮৯) inside idNumber, pinNumber, dateOfBirth, and issueDate into standard English ASCII digits (0123456789).
    - Normalize dateOfBirth and issueDate strictly to YYYY-MM-DD (e.g. "13 Mar 1999" -> "1999-03-13", "০৫/০৩/১৯৮৭" -> "1987-03-05").
    - Preserve Bangla script (Unicode) faithfully for Bangla names, parent names, and addresses.
 4. LABELS & RELATIONSHIPS:
    - On Bangladesh NID cards: "পিতা" = Father, "মাতা" = Mother, "স্বামী" = Husband/Spouse, "রক্তের গ্রুপ" = Blood Group, "জন্মস্থান" = Place of Birth, "ঠিকানা" = Address.
    - On Bangladesh Birth Certificates (জন্ম নিবন্ধন সনদ): extract both Bangla and English versions of person name, father's name, and mother's name when printed.
-   - Cross-check parent/spouse names across the cards in the batch to populate suggestedRelationship ("Head", "Spouse", "Child", "Parent", "Sibling", or "Other"). For example, if Person A's father/mother match Person B and Person C in the same batch, B/C are likely Head/Spouse and A is Child.`;
+   - Cross-check parent/spouse names across the cards in the batch to populate suggestedRelationship ("Head", "Spouse", "Child", "Parent", "Sibling", or "Other").
+5. SIDE-BY-SIDE FIELD CROPPING COORDINATES:
+   - Set sourceImageIndex (0-based index of the image with this person's main card) and addressImageIndex (0-based index of the image containing this person's address, or -1 if absent).
+   - Set cardRotation to 0, 90, 180, or 270 (clockwise rotation needed so the card text reads upright).
+   - Inside fieldBoxes, provide tight [ymin, xmin, ymax, xmax] bounding boxes on a 0..1000 scale of the raw image enclosing the exact printed text line for each visible field:
+     * nameBn: the Bangla name line ("নাম: ...")
+     * nameEn: the English name line ("Name: ...")
+     * fatherName: the Father line ("পিতা: ..." — which sits BELOW Name, never on the same row as Name!)
+     * motherName: the Mother line ("মাতা: ...")
+     * dateOfBirth: the Date of Birth line ("Date of Birth: ..." — distinct row ABOVE the NID/ID number!)
+     * idNumber: the ID/NID/Registration number line ("ID NO:" / "NID No:" / "Birth Registration Number:" — distinct row BELOW Date of Birth!)
+     * address: the Address block (or [] if not visible).`;
 
 interface ExtractRequestBody {
   images?: Array<{ data: string; mimeType: string }>;

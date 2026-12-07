@@ -13,6 +13,7 @@ import {
 import {
   FamilyMemberDraft,
   RelationshipType,
+  SnippetKey,
   UiLanguage,
 } from '../types';
 import { getText } from '../i18n';
@@ -94,6 +95,17 @@ const SEQUENCE_PRIORITY: FieldKey[] = [
   'address',
 ];
 
+function getSnippetKey(key: FieldKey): SnippetKey | null {
+  if (key === 'nameEn') return 'nameEn';
+  if (key === 'nameBn') return 'nameBn';
+  if (key === 'idNumber') return 'idNumber';
+  if (key === 'dateOfBirth') return 'dateOfBirth';
+  if (key === 'fatherNameBn' || key === 'fatherNameEn') return 'fatherName';
+  if (key === 'motherNameBn' || key === 'motherNameEn') return 'motherName';
+  if (key === 'address') return 'address';
+  return null;
+}
+
 export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
   lang,
   members,
@@ -110,6 +122,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
 }) => {
   const t = getText(lang);
   const [lastFlashKey, setLastFlashKey] = useState<string | null>(null);
+  const [zoomedSnippet, setZoomedSnippet] = useState<{
+    label: string;
+    url: string;
+  } | null>(null);
   const [batchFlash, setBatchFlash] = useState<
     'tsv' | 'summary' | 'saved_one' | 'saved_all' | 'address_all' | null
   >(null);
@@ -398,21 +414,47 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
 
       {/* One-Tap Sequential Copy Next Bar */}
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0">
-          {nextFieldKey ? (
-            <>
-              <div className="text-xs font-medium text-emerald-800">
-                {t.copyNextBtn}: {t.fieldLabels[nextFieldKey]}
+        <div className="min-w-0 flex items-center gap-3">
+          {nextFieldKey &&
+            (() => {
+              const sk = getSnippetKey(nextFieldKey);
+              const nextCrop = sk ? activeMember.fieldSnippets?.[sk] : undefined;
+              if (!nextCrop) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoomedSnippet({
+                      label: t.fieldLabels[nextFieldKey],
+                      url: nextCrop,
+                    })
+                  }
+                  className="shrink-0 rounded-lg border border-emerald-200 bg-white overflow-hidden cursor-pointer"
+                >
+                  <img
+                    src={nextCrop}
+                    alt={`${t.fieldLabels[nextFieldKey]} crop`}
+                    className="h-10 w-auto max-w-[140px] object-contain"
+                  />
+                </button>
+              );
+            })()}
+          <div className="min-w-0">
+            {nextFieldKey ? (
+              <>
+                <div className="text-xs font-medium text-emerald-800">
+                  {t.copyNextBtn}: {t.fieldLabels[nextFieldKey]}
+                </div>
+                <div className="text-sm font-semibold text-slate-900 truncate mt-0.5 font-mono">
+                  {nextFieldValue}
+                </div>
+              </>
+            ) : (
+              <div className="text-sm font-medium text-emerald-900">
+                {t.allCopiedHint} ✓
               </div>
-              <div className="text-sm font-semibold text-slate-900 truncate mt-0.5 font-mono">
-                {nextFieldValue}
-              </div>
-            </>
-          ) : (
-            <div className="text-sm font-medium text-emerald-900">
-              {t.allCopiedHint} ✓
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -452,6 +494,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
           const val = activeMember[key] ?? '';
           const isCopied = Boolean(activeMember.copiedKeys[key]);
           const isFlashing = lastFlashKey === `${activeMember.localId}:${key}`;
+          const snippetKey = getSnippetKey(key);
+          const snippetUrl = snippetKey
+            ? activeMember.fieldSnippets?.[snippetKey]
+            : undefined;
 
           return (
             <div
@@ -472,56 +518,82 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 )}
               </div>
 
-              <div className="flex items-stretch gap-2">
-                {multiline ? (
-                  <textarea
-                    id={`field-${activeMember.localId}-${key}`}
-                    rows={2}
-                    value={val}
-                    onChange={(e) =>
-                      onUpdateMember({
-                        ...activeMember,
-                        [key]: e.target.value,
+              <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
+                {snippetUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setZoomedSnippet({
+                        label: t.fieldLabels[key],
+                        url: snippetUrl,
                       })
                     }
-                    className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                ) : (
-                  <input
-                    id={`field-${activeMember.localId}-${key}`}
-                    type="text"
-                    value={val}
-                    onChange={(e) =>
-                      onUpdateMember({
-                        ...activeMember,
-                        [key]: e.target.value,
-                      })
+                    title={
+                      lang === 'bn'
+                        ? 'বড় করে দেখতে ট্যাপ করুন'
+                        : 'Tap to enlarge'
                     }
-                    className={`flex-1 min-w-0 min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
-                      mono ? 'font-mono tabular-nums tracking-tight' : ''
-                    }`}
-                  />
+                    className="sm:w-44 md:w-52 shrink-0 min-h-[44px] max-h-14 rounded-xl border border-slate-200 bg-slate-50 hover:border-emerald-400 px-1.5 py-1 flex items-center justify-center overflow-hidden transition-colors cursor-pointer"
+                  >
+                    <img
+                      src={snippetUrl}
+                      alt={`${t.fieldLabels[key]} reference`}
+                      className="max-h-11 w-auto max-w-full object-contain"
+                    />
+                  </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => handleCopy(activeMember, key, val)}
-                  disabled={!val.trim()}
-                  className={`min-h-[48px] min-w-[92px] px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                    isFlashing
-                      ? 'bg-emerald-700 text-white'
-                      : isCopied
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
-                        : 'bg-slate-900 hover:bg-slate-800 text-white'
-                  }`}
-                >
-                  {isFlashing || isCopied ? (
-                    <Check className="w-4 h-4" />
+                <div className="flex-1 min-w-0 flex items-stretch gap-2">
+                  {multiline ? (
+                    <textarea
+                      id={`field-${activeMember.localId}-${key}`}
+                      rows={2}
+                      value={val}
+                      onChange={(e) =>
+                        onUpdateMember({
+                          ...activeMember,
+                          [key]: e.target.value,
+                        })
+                      }
+                      className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
                   ) : (
-                    <Copy className="w-4 h-4" />
+                    <input
+                      id={`field-${activeMember.localId}-${key}`}
+                      type="text"
+                      value={val}
+                      onChange={(e) =>
+                        onUpdateMember({
+                          ...activeMember,
+                          [key]: e.target.value,
+                        })
+                      }
+                      className={`flex-1 min-w-0 min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                        mono ? 'font-mono tabular-nums tracking-tight' : ''
+                      }`}
+                    />
                   )}
-                  <span>{isFlashing ? t.copiedLabel : t.copyBtn}</span>
-                </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(activeMember, key, val)}
+                    disabled={!val.trim()}
+                    className={`min-h-[48px] min-w-[92px] px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      isFlashing
+                        ? 'bg-emerald-700 text-white'
+                        : isCopied
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                          : 'bg-slate-900 hover:bg-slate-800 text-white'
+                    }`}
+                  >
+                    {isFlashing || isCopied ? (
+                      <Check className="w-4 h-4" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                    <span>{isFlashing ? t.copiedLabel : t.copyBtn}</span>
+                  </button>
+                </div>
               </div>
 
               {/* Format Helpers */}
@@ -793,6 +865,40 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
           </button>
         </div>
       </div>
+
+      {zoomedSnippet && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setZoomedSnippet(null)}
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 max-w-xl w-full p-4 flex flex-col gap-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-slate-900">
+                {zoomedSnippet.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoomedSnippet(null)}
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2 flex items-center justify-center">
+              <img
+                src={zoomedSnippet.url}
+                alt={zoomedSnippet.label}
+                className="max-h-[60vh] w-full object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

@@ -1,4 +1,8 @@
-import { CensusRecord, ExtractedPerson } from '../types';
+import {
+  CensusRecord,
+  ExtractedPerson,
+  SnippetKey,
+} from '../types';
 
 const BANGLA_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 
@@ -265,4 +269,149 @@ export function downloadCensusCsv(records: CensusRecord[]): void {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+function loadDecodedImage(dataUrl: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function cropBoxToDataUrl(
+  img: HTMLImageElement,
+  box: number[] | undefined,
+  rotationDeg: number,
+  canvas: HTMLCanvasElement
+): string | undefined {
+  if (!Array.isArray(box) || box.length !== 4) return undefined;
+  const [rawYMin, rawXMin, rawYMax, rawXMax] = box.map(Number);
+  if (
+    !Number.isFinite(rawYMin) ||
+    !Number.isFinite(rawXMin) ||
+    !Number.isFinite(rawYMax) ||
+    !Number.isFinite(rawXMax)
+  ) {
+    return undefined;
+  }
+  if (rawYMax <= rawYMin || rawXMax <= rawXMin) return undefined;
+  if (rawXMax - rawXMin < 10 || rawYMax - rawYMin < 5) return undefined;
+
+  // Add generous vertical margin so minor box offsets still show the full line cleanly
+  const padX = Math.max(10, (rawXMax - rawXMin) * 0.08);
+  const padY = Math.max(10, (rawYMax - rawYMin) * 0.28);
+
+  const ymin = Math.max(0, rawYMin - padY);
+  const xmin = Math.max(0, rawXMin - padX);
+  const ymax = Math.min(1000, rawYMax + padY);
+  const xmax = Math.min(1000, rawXMax + padX);
+
+  const sx = (xmin / 1000) * img.naturalWidth;
+  const sy = (ymin / 1000) * img.naturalHeight;
+  const sw = Math.max(1, ((xmax - xmin) / 1000) * img.naturalWidth);
+  const sh = Math.max(1, ((ymax - ymin) / 1000) * img.naturalHeight);
+
+  const rot = ((rotationDeg % 360) + 360) % 360;
+  const isRightAngle = rot === 90 || rot === 270;
+
+  const targetRawW = isRightAngle ? sh : sw;
+  const targetRawH = isRightAngle ? sw : sh;
+  const maxOut = 460;
+  const scale = targetRawW > maxOut ? maxOut / targetRawW : 1;
+
+  const outW = Math.max(1, Math.round(targetRawW * scale));
+  const outH = Math.max(1, Math.round(targetRawH * scale));
+
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+
+  ctx.save();
+  if (rot === 90) {
+    ctx.translate(outW, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outH, outW);
+  } else if (rot === 180) {
+    ctx.translate(outW, outH);
+    ctx.rotate(Math.PI);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+  } else if (rot === 270) {
+    ctx.translate(0, outH);
+    ctx.rotate(-Math.PI / 2);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outH, outW);
+  } else {
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+  }
+  ctx.restore();
+
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+export async function extractFieldSnippetsForMembers(
+  members: ExtractedPerson[],
+  imageDataUrls: string[]
+): Promise<Array<Partial<Record<SnippetKey, string>>>> {
+  if (members.length === 0 || imageDataUrls.length === 0) {
+    return members.map(() => ({}));
+  }
+
+  // Decode each source image only once so all crops complete in milliseconds
+  const decodedImages = await Promise.all(
+    imageDataUrls.map((url) => loadDecodedImage(url))
+  );
+  const canvas = document.createElement('canvas');
+
+  return members.map((person) => {
+    const snippets: Partial<Record<SnippetKey, string>> = {};
+    const boxes = person.fieldBoxes;
+    if (!boxes) return snippets;
+
+    const mainIdx =
+      typeof person.sourceImageIndex === 'number' &&
+      person.sourceImageIndex >= 0 &&
+      person.sourceImageIndex < decodedImages.length
+        ? person.sourceImageIndex
+        : 0;
+    const mainImg = decodedImages[mainIdx];
+    const rotation =
+      typeof person.cardRotation === 'number' ? person.cardRotation : 0;
+
+    if (mainImg) {
+      const mainKeys: Array<Exclude<SnippetKey, 'address'>> = [
+        'nameEn',
+        'nameBn',
+        'idNumber',
+        'dateOfBirth',
+        'fatherName',
+        'motherName',
+      ];
+      for (const k of mainKeys) {
+        const url = cropBoxToDataUrl(mainImg, boxes[k], rotation, canvas);
+        if (url) snippets[k] = url;
+      }
+    }
+
+    const addrIdx =
+      typeof person.addressImageIndex === 'number' &&
+      person.addressImageIndex >= 0 &&
+      person.addressImageIndex < decodedImages.length
+        ? person.addressImageIndex
+        : mainIdx;
+    const addrImg = decodedImages[addrIdx];
+    if (addrImg && boxes.address) {
+      const addrRot = addrIdx === mainIdx ? rotation : 0;
+      const addrUrl = cropBoxToDataUrl(
+        addrImg,
+        boxes.address,
+        addrRot,
+        canvas
+      );
+      if (addrUrl) snippets.address = addrUrl;
+    }
+
+    return snippets;
+  });
 }

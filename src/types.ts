@@ -10,6 +10,25 @@ export type RelationshipType =
   | 'Sibling'
   | 'Other';
 
+export type SnippetKey =
+  | 'nameEn'
+  | 'nameBn'
+  | 'idNumber'
+  | 'dateOfBirth'
+  | 'fatherName'
+  | 'motherName'
+  | 'address';
+
+export interface FieldBoxes {
+  nameEn?: number[];
+  nameBn?: number[];
+  idNumber?: number[];
+  dateOfBirth?: number[];
+  fatherName?: number[];
+  motherName?: number[];
+  address?: number[];
+}
+
 export interface ExtractedPerson {
   documentType: DocumentType;
   nameEn: string;
@@ -29,6 +48,10 @@ export interface ExtractedPerson {
   issueDate: string;
   suggestedRelationship?: RelationshipType;
   confidenceNote: string;
+  sourceImageIndex?: number;
+  addressImageIndex?: number;
+  cardRotation?: number;
+  fieldBoxes?: FieldBoxes;
 }
 
 export interface FamilyMemberDraft extends ExtractedPerson {
@@ -37,6 +60,7 @@ export interface FamilyMemberDraft extends ExtractedPerson {
   mobile: string;
   notes: string;
   copiedKeys: Record<string, boolean>;
+  fieldSnippets?: Partial<Record<SnippetKey, string>>;
 }
 
 export interface CensusRecord extends ExtractedPerson {
