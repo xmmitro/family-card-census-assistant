@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   FileText,
   ImagePlus,
   Loader2,
@@ -62,6 +64,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
   const [inputMode, setInputMode] = useState<'photos' | 'text'>('photos');
   const [isLiveCameraOpen, setIsLiveCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [previewImageId, setPreviewImageId] = useState<string | null>(null);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -121,6 +124,28 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
       }
     };
   }, [isLiveCameraOpen]);
+
+  const previewIndex = previewImageId
+    ? images.findIndex((img) => img.id === previewImageId)
+    : -1;
+  const previewImage = previewIndex >= 0 ? images[previewIndex] : null;
+
+  useEffect(() => {
+    if (!previewImage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewImageId(null);
+      } else if (e.key === 'ArrowRight' && images.length > 1) {
+        const nextIdx = (previewIndex + 1) % images.length;
+        setPreviewImageId(images[nextIdx].id);
+      } else if (e.key === 'ArrowLeft' && images.length > 1) {
+        const prevIdx = (previewIndex - 1 + images.length) % images.length;
+        setPreviewImageId(images[prevIdx].id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewImage, previewIndex, images]);
 
   const handleFilePick = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -337,16 +362,32 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                         ? 'border-emerald-500'
                         : isErrorThis
                           ? 'border-rose-400'
-                          : 'border-slate-200'
+                          : 'border-slate-200 hover:border-emerald-400'
                   }`}
                 >
-                  <img
-                    src={img.data}
-                    alt={`Document photo ${index + 1}`}
-                    className="w-full h-full object-contain"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setPreviewImageId(img.id)}
+                    title={
+                      lang === 'bn'
+                        ? 'বড় করে দেখতে ট্যাপ করুন'
+                        : 'Tap to view full photo'
+                    }
+                    aria-label={
+                      lang === 'bn'
+                        ? `ছবি #${index + 1} বড় করে দেখুন`
+                        : `View photo #${index + 1}`
+                    }
+                    className="w-full h-full block cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <img
+                      src={img.data}
+                      alt={`Document photo ${index + 1}`}
+                      className="w-full h-full object-contain"
+                    />
+                  </button>
                   <span
-                    className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-white text-[11px] font-mono tabular-nums inline-flex items-center gap-1 ${
+                    className={`pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-white text-[11px] font-mono tabular-nums inline-flex items-center gap-1 ${
                       isScanningThis
                         ? 'bg-emerald-700'
                         : isDoneThis
@@ -494,6 +535,89 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           </button>
         )}
       </div>
+
+      {previewImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            lang === 'bn'
+              ? `ছবি #${previewIndex + 1}`
+              : `Photo #${previewIndex + 1}`
+          }
+          onClick={() => setPreviewImageId(null)}
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 max-w-3xl w-full p-4 flex flex-col gap-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                {lang === 'bn'
+                  ? `ছবি #${previewIndex + 1} / ${images.length}`
+                  : `Photo #${previewIndex + 1} of ${images.length}`}
+              </span>
+              <div className="flex items-center gap-2">
+                {images.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prevIdx =
+                          (previewIndex - 1 + images.length) % images.length;
+                        setPreviewImageId(images[prevIdx].id);
+                      }}
+                      aria-label={
+                        lang === 'bn' ? 'আগের ছবি' : 'Previous photo'
+                      }
+                      className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextIdx = (previewIndex + 1) % images.length;
+                        setPreviewImageId(images[nextIdx].id);
+                      }}
+                      aria-label={lang === 'bn' ? 'পরের ছবি' : 'Next photo'}
+                      className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onRotateImage(previewImage.id)}
+                  title={t.rotatePhoto}
+                  aria-label={t.rotatePhoto}
+                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCw className="w-4 h-4" />
+                  <span className="hidden sm:inline">{t.rotatePhoto}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewImageId(null)}
+                  aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close preview'}
+                  className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2 flex items-center justify-center">
+              <img
+                src={previewImage.data}
+                alt={`Document photo ${previewIndex + 1}`}
+                className="max-h-[75vh] w-full object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };
