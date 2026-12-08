@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { CapturePanel, ImageSlot } from './components/CapturePanel';
 import { CopyFieldDeck } from './components/CopyFieldDeck';
 import { HouseholdList } from './components/HouseholdList';
+import {
+  OfflineIndicator,
+  PWAInstallButton,
+} from './components/PWAInstallButton';
 import { QuickGuide } from './components/QuickGuide';
 import { getText } from './i18n';
 import {
@@ -78,6 +82,7 @@ function censusRecordToDraft(rec: CensusRecord): FamilyMemberDraft {
     spouseNameBn: rec.spouseNameBn,
     confidenceNote: rec.confidenceNote,
     localId: `loaded-${rec.id}-${Math.random().toString(36).slice(2, 5)}`,
+    savedRecordId: rec.id,
     relationship: rec.relationship || 'Head',
     mobile: rec.mobile || '',
     notes: rec.notes || '',
@@ -283,6 +288,15 @@ export default function App() {
   };
 
   const handleExtract = async (mode: 'replace' | 'append') => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setError(
+        lang === 'bn'
+          ? 'আপনি এখন অফলাইনে আছেন। ছবি স্ক্যান করতে ইন্টারনেট সংযোগ প্রয়োজন, তবে সংরক্ষিত তালিকা ও কপি ডেক অফলাইনে ব্যবহার করা যাবে।'
+          : 'You are currently offline. AI photo scanning needs an internet connection, while Saved List and Copy Deck continue working offline.'
+      );
+      return;
+    }
+
     setError(null);
     setIsExtracting(true);
     setScanProgress(null);
@@ -539,7 +553,8 @@ export default function App() {
   const draftToCensusRecord = (
     draft: FamilyMemberDraft,
     sharedSavedAt?: string,
-    sharedGroupId?: string
+    sharedGroupId?: string,
+    existingId?: string
   ): CensusRecord => ({
     documentType: draft.documentType,
     nameEn: draft.nameEn,
@@ -553,7 +568,9 @@ export default function App() {
     motherNameEn: draft.motherNameEn,
     spouseNameBn: draft.spouseNameBn,
     confidenceNote: draft.confidenceNote,
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id:
+      existingId ??
+      `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     savedAt: sharedSavedAt ?? new Date().toISOString(),
     householdCode: householdCode.trim(),
     familyGroupId: sharedGroupId ?? familyGroupId,
@@ -562,19 +579,75 @@ export default function App() {
     notes: draft.notes.trim(),
   });
 
-  const handleSaveMember = (draft: FamilyMemberDraft) => {
-    const rec = draftToCensusRecord(draft);
-    setRecords((prev) => [rec, ...prev]);
+  const handleSaveMember = (
+    draft: FamilyMemberDraft,
+    replaceExistingId?: string
+  ) => {
+    const targetId = replaceExistingId ?? draft.savedRecordId;
+    const existing = targetId
+      ? records.find((r) => r.id === targetId)
+      : undefined;
+    const rec = draftToCensusRecord(
+      draft,
+      undefined,
+      existing?.familyGroupId ?? familyGroupId,
+      existing?.id
+    );
+
+    if (existing) {
+      setRecords((prev) => prev.map((r) => (r.id === existing.id ? rec : r)));
+    } else {
+      setRecords((prev) => [rec, ...prev]);
+    }
+
+    setMembers((prev) =>
+      prev.map((m) =>
+        m.localId === draft.localId ? { ...m, savedRecordId: rec.id } : m
+      )
+    );
   };
 
   const handleSaveWholeFamily = () => {
     if (members.length === 0) return;
     const sharedSavedAt = new Date().toISOString();
     const sharedGroupId = familyGroupId || createFamilyGroupId();
-    const newRecords = members.map((m) =>
-      draftToCensusRecord(m, sharedSavedAt, sharedGroupId)
+    const existingIds = new Set(records.map((r) => r.id));
+
+    const updatedByExistingId = new Map<string, CensusRecord>();
+    const newRecords: CensusRecord[] = [];
+    const linkedIdByLocalId = new Map<string, string>();
+
+    for (const m of members) {
+      const hasExisting = Boolean(
+        m.savedRecordId && existingIds.has(m.savedRecordId)
+      );
+      const rec = draftToCensusRecord(
+        m,
+        sharedSavedAt,
+        sharedGroupId,
+        hasExisting ? m.savedRecordId : undefined
+      );
+      linkedIdByLocalId.set(m.localId, rec.id);
+      if (hasExisting) {
+        updatedByExistingId.set(rec.id, rec);
+      } else {
+        newRecords.push(rec);
+      }
+    }
+
+    setRecords((prev) => {
+      const updatedPrev = prev.map(
+        (r) => updatedByExistingId.get(r.id) ?? r
+      );
+      return [...newRecords, ...updatedPrev];
+    });
+
+    setMembers((prev) =>
+      prev.map((m) => ({
+        ...m,
+        savedRecordId: linkedIdByLocalId.get(m.localId) ?? m.savedRecordId,
+      }))
     );
-    setRecords((prev) => [...newRecords, ...prev]);
   };
 
   const handleLoadRecord = (rec: CensusRecord) => {
@@ -606,15 +679,32 @@ export default function App() {
 
   const handleDeleteRecord = (id: string) => {
     setRecords((prev) => prev.filter((r) => r.id !== id));
+    setMembers((prev) =>
+      prev.map((m) =>
+        m.savedRecordId === id ? { ...m, savedRecordId: undefined } : m
+      )
+    );
   };
 
   const handleDeleteFamily = (ids: string[]) => {
     const idSet = new Set(ids);
     setRecords((prev) => prev.filter((r) => !idSet.has(r.id)));
+    setMembers((prev) =>
+      prev.map((m) =>
+        m.savedRecordId && idSet.has(m.savedRecordId)
+          ? { ...m, savedRecordId: undefined }
+          : m
+      )
+    );
   };
 
   const handleClearAllRecords = () => {
     setRecords([]);
+    setMembers((prev) =>
+      prev.map((m) =>
+        m.savedRecordId ? { ...m, savedRecordId: undefined } : m
+      )
+    );
   };
 
   return (
@@ -703,33 +793,37 @@ export default function App() {
             </p>
           </div>
 
-          <div
-            role="group"
-            aria-label="Interface language"
-            className="inline-flex items-center p-1 bg-slate-200/70 rounded-xl self-start sm:self-end shrink-0"
-          >
-            <button
-              type="button"
-              onClick={() => setLang('en')}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                lang === 'en'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-end shrink-0">
+            <PWAInstallButton lang={lang} />
+
+            <div
+              role="group"
+              aria-label="Interface language"
+              className="inline-flex items-center p-1 bg-slate-200/70 rounded-xl shrink-0"
             >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang('bn')}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                lang === 'bn'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              বাংলা
-            </button>
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  lang === 'en'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('bn')}
+                className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  lang === 'bn'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                বাংলা
+              </button>
+            </div>
           </div>
         </div>
 
@@ -768,6 +862,7 @@ export default function App() {
               <CopyFieldDeck
                 lang={lang}
                 members={members}
+                savedRecords={records}
                 activeMemberId={activeMemberId}
                 householdCode={householdCode}
                 onHouseholdCodeChange={setHouseholdCode}
@@ -799,6 +894,8 @@ export default function App() {
           <QuickGuide lang={lang} onStartScan={() => setActiveView('scan')} />
         )}
       </main>
+
+      <OfflineIndicator lang={lang} />
     </div>
   );
 }

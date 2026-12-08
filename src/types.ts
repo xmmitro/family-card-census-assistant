@@ -37,6 +37,7 @@ export interface ExtractedPerson {
 
 export interface FamilyMemberDraft extends ExtractedPerson {
   localId: string;
+  savedRecordId?: string;
   relationship: RelationshipType;
   mobile: string;
   notes: string;

@@ -1,7 +1,9 @@
 import {
   CensusRecord,
+  DocumentType,
   ExtractedPerson,
   SnippetKey,
+  UiLanguage,
 } from '../types';
 
 const BANGLA_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -15,6 +17,14 @@ export function toEnglishDigits(input: string): string {
 
 export function cleanIdDigits(input: string): string {
   return toEnglishDigits(input).replace(/[^\d]/g, '');
+}
+
+export function normalizeBdMobile(input: string): string {
+  const digits = cleanIdDigits(input);
+  if (digits.startsWith('8801') && digits.length === 13) {
+    return digits.slice(2);
+  }
+  return digits;
 }
 
 export function toTitleCase(input: string): string {
@@ -33,11 +43,28 @@ export interface DobVariants {
   year: string;
 }
 
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (year < 1900 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const dt = new Date(year, month - 1, day);
+  if (
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== month - 1 ||
+    dt.getDate() !== day
+  ) {
+    return false;
+  }
+  const now = new Date();
+  return dt.getTime() <= now.getTime();
+}
+
 export function formatDobVariants(rawDate: string): DobVariants | null {
   const normalized = toEnglishDigits(rawDate).trim();
   const isoMatch = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (isoMatch) {
     const [, y, m, d] = isoMatch;
+    if (!isValidCalendarDate(Number(y), Number(m), Number(d))) return null;
     const mm = m.padStart(2, '0');
     const dd = d.padStart(2, '0');
     return {
@@ -53,6 +80,7 @@ export function formatDobVariants(rawDate: string): DobVariants | null {
   const dmyMatch = normalized.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (dmyMatch) {
     const [, d, m, y] = dmyMatch;
+    if (!isValidCalendarDate(Number(y), Number(m), Number(d))) return null;
     const mm = m.padStart(2, '0');
     const dd = d.padStart(2, '0');
     return {
@@ -66,6 +94,103 @@ export function formatDobVariants(rawDate: string): DobVariants | null {
   }
 
   return null;
+}
+
+export interface MemberValidationWarnings {
+  idNumber?: string;
+  pinNumber?: string;
+  dateOfBirth?: string;
+  mobile?: string;
+}
+
+export function validateMemberFields(
+  person: {
+    documentType: DocumentType;
+    idNumber: string;
+    pinNumber: string;
+    dateOfBirth: string;
+    mobile?: string;
+  },
+  lang: UiLanguage
+): MemberValidationWarnings {
+  const warnings: MemberValidationWarnings = {};
+  const isBn = lang === 'bn';
+
+  const rawId = person.idNumber.trim();
+  if (rawId) {
+    const digits = cleanIdDigits(rawId);
+    const len = digits.length;
+    if (person.documentType === 'BIRTH_CERTIFICATE') {
+      if (len !== 17) {
+        warnings.idNumber = isBn
+          ? `১৭ ডিজিটের জন্ম নিবন্ধন নম্বর প্রয়োজন (পাওয়া গেছে ${len} ডিজিট)`
+          : `Birth Certificate requires 17 digits (found ${len})`;
+      }
+    } else if (person.documentType === 'NID_SMART') {
+      if (len !== 10) {
+        warnings.idNumber =
+          len === 13 || len === 17
+            ? isBn
+              ? `স্মার্ট এনআইডি সাধারণত ১০ ডিজিটের হয় (এখানে ${len} ডিজিট)`
+              : `Smart NID is 10 digits (${len} digits looks like Legacy NID)`
+            : isBn
+              ? `স্মার্ট এনআইডি ১০ ডিজিটের হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
+              : `Smart NID requires 10 digits (found ${len})`;
+      }
+    } else if (person.documentType === 'NID_OLD') {
+      if (len !== 13 && len !== 17) {
+        warnings.idNumber = isBn
+          ? `পুরাতন এনআইডি ১৩ বা ১৭ ডিজিটের হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
+          : `Legacy NID must be 13 or 17 digits (found ${len})`;
+      }
+    } else if (len !== 10 && len !== 13 && len !== 17) {
+      warnings.idNumber = isBn
+        ? `আইডি নম্বর ১০, ১৩ বা ১৭ ডিজিটের হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
+        : `ID must be 10, 13, or 17 digits (found ${len})`;
+    }
+  }
+
+  const rawPin = person.pinNumber.trim();
+  if (rawPin) {
+    const pinDigits = cleanIdDigits(rawPin);
+    if (pinDigits.length !== 13 && pinDigits.length !== 17) {
+      warnings.pinNumber = isBn
+        ? `পিন নম্বর ১৩ বা ১৭ ডিজিটের হতে হবে (পাওয়া গেছে ${pinDigits.length} ডিজিট)`
+        : `PIN / Legacy ID must be 13 or 17 digits (found ${pinDigits.length})`;
+    }
+  }
+
+  const rawDob = person.dateOfBirth.trim();
+  if (rawDob && !formatDobVariants(rawDob)) {
+    warnings.dateOfBirth = isBn
+      ? 'সঠিক জন্ম তারিখ দিন (YYYY-MM-DD বা DD/MM/YYYY)'
+      : 'Invalid date of birth (use YYYY-MM-DD or DD/MM/YYYY)';
+  }
+
+  const rawMobile = (person.mobile ?? '').trim();
+  if (rawMobile) {
+    const norm = normalizeBdMobile(rawMobile);
+    if (!/^01[3-9]\d{8}$/.test(norm)) {
+      warnings.mobile = isBn
+        ? 'বাংলাদেশি মোবাইল নম্বর ১১ ডিজিটের (01XXXXXXXXX) হতে হবে'
+        : 'BD mobile must be 11 digits (01XXXXXXXXX)';
+    }
+  }
+
+  return warnings;
+}
+
+export function findDuplicateSavedRecord(
+  draft: { idNumber: string; savedRecordId?: string },
+  records: CensusRecord[]
+): CensusRecord | null {
+  const digits = cleanIdDigits(draft.idNumber);
+  if (digits.length < 6) return null;
+  return (
+    records.find(
+      (r) => r.id !== draft.savedRecordId && cleanIdDigits(r.idNumber) === digits
+    ) ?? null
+  );
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {

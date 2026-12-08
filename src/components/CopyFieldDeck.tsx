@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   BookmarkPlus,
   Check,
@@ -10,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CensusRecord,
   FamilyMemberDraft,
   RelationshipType,
   SnippetKey,
@@ -21,20 +23,23 @@ import {
   buildTsvRow,
   cleanIdDigits,
   copyToClipboard,
+  findDuplicateSavedRecord,
   formatDobVariants,
   toTitleCase,
+  validateMemberFields,
 } from '../utils/formatters';
 
 interface CopyFieldDeckProps {
   lang: UiLanguage;
   members: FamilyMemberDraft[];
+  savedRecords: CensusRecord[];
   activeMemberId: string | null;
   householdCode: string;
   onHouseholdCodeChange: (code: string) => void;
   onSelectMember: (localId: string) => void;
   onRemoveMember: (localId: string) => void;
   onUpdateMember: (updated: FamilyMemberDraft) => void;
-  onSaveMember: (member: FamilyMemberDraft) => void;
+  onSaveMember: (member: FamilyMemberDraft, replaceExistingId?: string) => void;
   onSaveWholeFamily: () => void;
   isExtracting: boolean;
 }
@@ -87,6 +92,7 @@ function getSnippetKey(key: FieldKey): SnippetKey | null {
 export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
   lang,
   members,
+  savedRecords,
   activeMemberId,
   householdCode,
   onHouseholdCodeChange,
@@ -104,7 +110,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
     url: string;
   } | null>(null);
   const [batchFlash, setBatchFlash] = useState<
-    'tsv' | 'summary' | 'saved_one' | 'saved_all' | null
+    'tsv' | 'summary' | 'saved_one' | 'updated_one' | 'saved_all' | 'updated_all' | null
   >(null);
 
   const activeIndex = members.findIndex((m) => m.localId === activeMemberId);
@@ -207,6 +213,22 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
 
   const dobVariants = formatDobVariants(activeMember.dateOfBirth);
   const docLabel = t.docBadges[activeMember.documentType] ?? t.docBadges.OTHER;
+  const activeWarnings = validateMemberFields(activeMember, lang);
+  const activeDuplicateSaved = findDuplicateSavedRecord(
+    activeMember,
+    savedRecords
+  );
+  const activeIdDigits = cleanIdDigits(activeMember.idNumber);
+  const activeDuplicateInBatch =
+    activeIdDigits.length >= 6
+      ? members.find(
+          (m) =>
+            m.localId !== activeMember.localId &&
+            cleanIdDigits(m.idNumber) === activeIdDigits
+        ) ?? null
+      : null;
+  const allMembersLinked =
+    members.length > 0 && members.every((m) => Boolean(m.savedRecordId));
 
   const handleBatchCopyTsv = async () => {
     const rows = members.map((m) =>
@@ -307,6 +329,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 ' '
               )[0];
             const allDone = mTotal > 0 && mCopied >= Math.min(4, mTotal);
+            const mWarnings = validateMemberFields(m, lang);
+            const mDupSaved = findDuplicateSavedRecord(m, savedRecords);
+            const mHasWarning =
+              Object.keys(mWarnings).length > 0 || Boolean(mDupSaved);
 
             return (
               <div
@@ -327,6 +353,14 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                   <span className="tabular-nums">
                     {idx + 1}. {shortName}
                   </span>
+                  {mHasWarning && (
+                    <AlertTriangle
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isActive ? 'text-amber-300' : 'text-amber-600'
+                      }`}
+                      aria-label="Needs review"
+                    />
+                  )}
                   <span
                     className={`text-[11px] font-mono tabular-nums ${
                       isActive
@@ -436,6 +470,47 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
         </div>
       )}
 
+      {activeDuplicateSaved && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span>
+              {lang === 'bn'
+                ? `এই আইডি নম্বরটি ইতোমধ্যে সংরক্ষিত আছে: ${activeDuplicateSaved.nameEn || activeDuplicateSaved.nameBn || 'সংরক্ষিত সদস্য'}${activeDuplicateSaved.householdCode ? ` (হোল্ডিং ${activeDuplicateSaved.householdCode})` : ''}।`
+                : `Duplicate ID already in Saved List: ${activeDuplicateSaved.nameEn || activeDuplicateSaved.nameBn || 'Saved member'}${activeDuplicateSaved.householdCode ? ` (Holding ${activeDuplicateSaved.householdCode})` : ''}.`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onSaveMember(activeMember, activeDuplicateSaved.id);
+              setBatchFlash('updated_one');
+              setTimeout(() => setBatchFlash(null), 1600);
+            }}
+            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-900 hover:bg-amber-950 text-white text-xs font-semibold whitespace-nowrap shrink-0 self-start sm:self-center cursor-pointer"
+          >
+            {lang === 'bn' ? 'আগেরটি হালনাগাদ করুন' : 'Update Existing'}
+          </button>
+        </div>
+      )}
+
+      {activeDuplicateInBatch && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs sm:text-sm text-amber-950 flex items-center gap-2"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+          <span>
+            {lang === 'bn'
+              ? `সতর্কতা: চলতি পরিবারের অন্য এক সদস্যের সাথেও এই আইডি নম্বর (${activeDuplicateInBatch.nameEn || activeDuplicateInBatch.nameBn || 'অন্য ট্যাব'}) মিলে যাচ্ছে।`
+              : `Duplicate ID in this batch: matches ${activeDuplicateInBatch.nameEn || activeDuplicateInBatch.nameBn || 'another member tab'}.`}
+          </span>
+        </div>
+      )}
+
       {/* Active Member Field Rows */}
       <div className="flex flex-col divide-y divide-slate-100">
         {populatedFields.map(({ key, mono, multiline }) => {
@@ -446,6 +521,14 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
           const snippetUrl = snippetKey
             ? activeMember.fieldSnippets?.[snippetKey]
             : undefined;
+          const fieldWarning =
+            key === 'idNumber'
+              ? activeWarnings.idNumber
+              : key === 'pinNumber'
+                ? activeWarnings.pinNumber
+                : key === 'dateOfBirth'
+                  ? activeWarnings.dateOfBirth
+                  : undefined;
 
           return (
             <div
@@ -507,7 +590,11 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                           [key]: e.target.value,
                         })
                       }
-                      className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className={`flex-1 min-w-0 rounded-xl border px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 ${
+                        fieldWarning
+                          ? 'border-amber-400 bg-amber-50/40 focus:bg-white focus:ring-amber-500'
+                          : 'border-slate-200 bg-slate-50 focus:bg-white focus:ring-emerald-600'
+                      }`}
                     />
                   ) : (
                     <input
@@ -520,7 +607,11 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                           [key]: e.target.value,
                         })
                       }
-                      className={`flex-1 min-w-0 min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                      className={`flex-1 min-w-0 min-h-[48px] rounded-xl border px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 ${
+                        fieldWarning
+                          ? 'border-amber-400 bg-amber-50/40 focus:bg-white focus:ring-amber-500'
+                          : 'border-slate-200 bg-slate-50 focus:bg-white focus:ring-emerald-600'
+                      } ${
                         mono ? 'font-mono tabular-nums tracking-tight' : ''
                       }`}
                     />
@@ -547,6 +638,13 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                   </button>
                 </div>
               </div>
+
+              {fieldWarning && (
+                <p className="text-xs text-amber-800 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                  <span>{fieldWarning}</span>
+                </p>
+              )}
 
               {/* Format Helpers */}
               {key === 'nameEn' && val.trim() && (
@@ -701,8 +799,18 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 onUpdateMember({ ...activeMember, mobile: e.target.value })
               }
               placeholder="01XXXXXXXXX"
-              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className={`w-full min-h-[44px] rounded-xl border px-3 py-2 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${
+                activeWarnings.mobile
+                  ? 'border-amber-400 bg-amber-50/40 focus:bg-white focus:ring-amber-500'
+                  : 'border-slate-200 bg-slate-50 focus:bg-white focus:ring-emerald-600'
+              }`}
             />
+            {activeWarnings.mobile && (
+              <p className="text-xs text-amber-800 flex items-center gap-1.5 mt-1">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                <span>{activeWarnings.mobile}</span>
+              </p>
+            )}
           </div>
         </div>
 
@@ -723,21 +831,27 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 type="button"
                 onClick={() => {
                   onSaveWholeFamily();
-                  setBatchFlash('saved_all');
+                  setBatchFlash(allMembersLinked ? 'updated_all' : 'saved_all');
                   setTimeout(() => setBatchFlash(null), 1800);
                 }}
                 className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
               >
-                {batchFlash === 'saved_all' ? (
+                {batchFlash === 'saved_all' || batchFlash === 'updated_all' ? (
                   <>
                     <Check className="w-4 h-4" />
-                    <span>{t.savedSuccess}</span>
+                    <span>
+                      {batchFlash === 'updated_all'
+                        ? t.updatedSuccess
+                        : t.savedSuccess}
+                    </span>
                   </>
                 ) : (
                   <>
                     <BookmarkPlus className="w-4 h-4" />
                     <span>
-                      {t.saveWholeFamily} ({members.length})
+                      {allMembersLinked
+                        ? `${t.updateWholeFamily} (${members.length})`
+                        : `${t.saveWholeFamily} (${members.length})`}
                     </span>
                   </>
                 )}
@@ -747,17 +861,21 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 type="button"
                 onClick={() => {
                   onSaveMember(activeMember);
-                  setBatchFlash('saved_one');
+                  setBatchFlash(
+                    activeMember.savedRecordId ? 'updated_one' : 'saved_one'
+                  );
                   setTimeout(() => setBatchFlash(null), 1600);
                 }}
                 className="min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                {batchFlash === 'saved_one' ? (
+                {batchFlash === 'saved_one' || batchFlash === 'updated_one' ? (
                   <Check className="w-4 h-4 text-emerald-700" />
                 ) : (
                   <BookmarkPlus className="w-4 h-4" />
                 )}
-                <span>{t.saveMember}</span>
+                <span>
+                  {activeMember.savedRecordId ? t.updateMember : t.saveMember}
+                </span>
               </button>
             </>
           ) : (
@@ -765,20 +883,28 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
               type="button"
               onClick={() => {
                 onSaveMember(activeMember);
-                setBatchFlash('saved_one');
+                setBatchFlash(
+                  activeMember.savedRecordId ? 'updated_one' : 'saved_one'
+                );
                 setTimeout(() => setBatchFlash(null), 1800);
               }}
               className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
             >
-              {batchFlash === 'saved_one' ? (
+              {batchFlash === 'saved_one' || batchFlash === 'updated_one' ? (
                 <>
                   <Check className="w-4 h-4" />
-                  <span>{t.savedSuccess}</span>
+                  <span>
+                    {batchFlash === 'updated_one'
+                      ? t.updatedSuccess
+                      : t.savedSuccess}
+                  </span>
                 </>
               ) : (
                 <>
                   <BookmarkPlus className="w-4 h-4" />
-                  <span>{t.saveMember}</span>
+                  <span>
+                    {activeMember.savedRecordId ? t.updateMember : t.saveMember}
+                  </span>
                 </>
               )}
             </button>
