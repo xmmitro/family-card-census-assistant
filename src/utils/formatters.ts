@@ -115,8 +115,8 @@ function triggerHaptic() {
 
 export async function compressImageToDataUrl(
   file: File,
-  maxDimension = 2048,
-  quality = 0.9
+  maxDimension = 1200,
+  quality = 0.8
 ): Promise<{ data: string; mimeType: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -219,12 +219,9 @@ export function buildTsvRow(
     person.nameEn,
     person.nameBn,
     dob,
-    person.gender,
     person.fatherNameBn || person.fatherNameEn,
     person.motherNameBn || person.motherNameEn,
-    person.bloodGroup,
     extra?.mobile ?? '',
-    person.address.replace(/[\r\n]+/g, ' '),
   ];
   return cols.map((c) => c.replace(/\t/g, ' ').trim()).join('\t');
 }
@@ -237,7 +234,6 @@ export function buildSummaryText(person: ExtractedPerson): string {
     person.idNumber ? `ID No: ${person.idNumber}` : '',
     person.pinNumber ? `PIN / Legacy ID: ${person.pinNumber}` : '',
     dob ? `Date of Birth: ${dob}` : '',
-    person.gender ? `Gender: ${person.gender}` : '',
     person.fatherNameBn || person.fatherNameEn
       ? `Father: ${person.fatherNameBn || person.fatherNameEn}`
       : '',
@@ -245,9 +241,6 @@ export function buildSummaryText(person: ExtractedPerson): string {
       ? `Mother: ${person.motherNameBn || person.motherNameEn}`
       : '',
     person.spouseNameBn ? `Spouse: ${person.spouseNameBn}` : '',
-    person.bloodGroup ? `Blood Group: ${person.bloodGroup}` : '',
-    person.birthPlace ? `Birth Place: ${person.birthPlace}` : '',
-    person.address ? `Address: ${person.address}` : '',
   ].filter(Boolean);
   return lines.join('\n');
 }
@@ -262,16 +255,12 @@ export function downloadCensusCsv(records: CensusRecord[]): void {
     'Name (EN)',
     'Name (BN)',
     'Date of Birth (DD/MM/YYYY)',
-    'Gender',
     'Father Name (BN)',
     'Father Name (EN)',
     'Mother Name (BN)',
     'Mother Name (EN)',
     'Spouse Name (BN)',
-    'Blood Group',
     'Mobile',
-    'Birth Place',
-    'Address',
     'Saved At',
   ];
 
@@ -291,16 +280,12 @@ export function downloadCensusCsv(records: CensusRecord[]): void {
       r.nameEn,
       r.nameBn,
       dob,
-      r.gender,
       r.fatherNameBn,
       r.fatherNameEn,
       r.motherNameBn,
       r.motherNameEn,
       r.spouseNameBn,
-      r.bloodGroup,
       r.mobile ? `="${r.mobile}"` : '',
-      r.birthPlace,
-      r.address,
       r.savedAt,
     ]
       .map(escapeCsv)
@@ -439,42 +424,9 @@ export async function extractFieldSnippetsForMembers(
     const rotation =
       typeof person.cardRotation === 'number' ? person.cardRotation : 0;
 
-    if (mainImg) {
-      const mainKeys: Array<Exclude<SnippetKey, 'address'>> = [
-        'nameEn',
-        'nameBn',
-        'idNumber',
-        'dateOfBirth',
-        'fatherName',
-        'motherName',
-      ];
-      for (const k of mainKeys) {
-        const url = cropBoxToDataUrl(mainImg, boxes[k], rotation, canvas);
-        if (url) snippets[k] = url;
-      }
-    }
-
-    const addrIdx =
-      typeof person.addressImageIndex === 'number' &&
-      person.addressImageIndex >= 0 &&
-      person.addressImageIndex < decodedImages.length
-        ? person.addressImageIndex
-        : mainIdx;
-    const addrImg = decodedImages[addrIdx];
-    if (addrImg && boxes.address) {
-      const addrRot =
-        typeof person.addressRotation === 'number'
-          ? person.addressRotation
-          : addrIdx === mainIdx
-            ? rotation
-            : 0;
-      const addrUrl = cropBoxToDataUrl(
-        addrImg,
-        boxes.address,
-        addrRot,
-        canvas
-      );
-      if (addrUrl) snippets.address = addrUrl;
+    if (mainImg && boxes.idNumber) {
+      const url = cropBoxToDataUrl(mainImg, boxes.idNumber, rotation, canvas);
+      if (url) snippets.idNumber = url;
     }
 
     return snippets;

@@ -10,23 +10,10 @@ export type RelationshipType =
   | 'Sibling'
   | 'Other';
 
-export type SnippetKey =
-  | 'nameEn'
-  | 'nameBn'
-  | 'idNumber'
-  | 'dateOfBirth'
-  | 'fatherName'
-  | 'motherName'
-  | 'address';
+export type SnippetKey = 'idNumber';
 
 export interface FieldBoxes {
-  nameEn?: number[];
-  nameBn?: number[];
   idNumber?: number[];
-  dateOfBirth?: number[];
-  fatherName?: number[];
-  motherName?: number[];
-  address?: number[];
 }
 
 export interface ExtractedPerson {
@@ -41,17 +28,10 @@ export interface ExtractedPerson {
   motherNameBn: string;
   motherNameEn: string;
   spouseNameBn: string;
-  gender: string;
-  bloodGroup: string;
-  birthPlace: string;
-  address: string;
-  issueDate: string;
   suggestedRelationship?: RelationshipType;
   confidenceNote: string;
   sourceImageIndex?: number;
-  addressImageIndex?: number;
   cardRotation?: number;
-  addressRotation?: number;
   fieldBoxes?: FieldBoxes;
 }
 
@@ -71,4 +51,14 @@ export interface CensusRecord extends ExtractedPerson {
   relationship: RelationshipType;
   mobile: string;
   notes: string;
+}
+
+export type PhotoScanState = 'pending' | 'scanning' | 'done' | 'error';
+
+export interface ScanProgress {
+  currentPhoto: number;
+  totalPhotos: number;
+  stage: 'scanning' | 'rotating';
+  detectedCount: number;
+  photoStatuses?: PhotoScanState[];
 }

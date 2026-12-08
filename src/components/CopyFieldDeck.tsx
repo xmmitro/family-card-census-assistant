@@ -5,7 +5,6 @@ import {
   Check,
   Copy,
   FileSpreadsheet,
-  MapPin,
   RotateCcw,
   ScanText,
   X,
@@ -35,7 +34,6 @@ interface CopyFieldDeckProps {
   onSelectMember: (localId: string) => void;
   onRemoveMember: (localId: string) => void;
   onUpdateMember: (updated: FamilyMemberDraft) => void;
-  onApplyAddressToAll: (address: string) => void;
   onSaveMember: (member: FamilyMemberDraft) => void;
   onSaveWholeFamily: () => void;
   isExtracting: boolean;
@@ -51,12 +49,7 @@ type FieldKey =
   | 'fatherNameEn'
   | 'motherNameBn'
   | 'motherNameEn'
-  | 'spouseNameBn'
-  | 'gender'
-  | 'bloodGroup'
-  | 'birthPlace'
-  | 'address'
-  | 'issueDate';
+  | 'spouseNameBn';
 
 const ORDERED_FIELDS: Array<{
   key: FieldKey;
@@ -73,11 +66,6 @@ const ORDERED_FIELDS: Array<{
   { key: 'motherNameBn' },
   { key: 'motherNameEn' },
   { key: 'spouseNameBn' },
-  { key: 'gender' },
-  { key: 'bloodGroup', mono: true },
-  { key: 'birthPlace' },
-  { key: 'address', multiline: true },
-  { key: 'issueDate', mono: true },
 ];
 
 const SEQUENCE_PRIORITY: FieldKey[] = [
@@ -90,20 +78,10 @@ const SEQUENCE_PRIORITY: FieldKey[] = [
   'fatherNameEn',
   'motherNameEn',
   'spouseNameBn',
-  'gender',
-  'bloodGroup',
-  'address',
 ];
 
 function getSnippetKey(key: FieldKey): SnippetKey | null {
-  if (key === 'nameEn') return 'nameEn';
-  if (key === 'nameBn') return 'nameBn';
-  if (key === 'idNumber') return 'idNumber';
-  if (key === 'dateOfBirth') return 'dateOfBirth';
-  if (key === 'fatherNameBn' || key === 'fatherNameEn') return 'fatherName';
-  if (key === 'motherNameBn' || key === 'motherNameEn') return 'motherName';
-  if (key === 'address') return 'address';
-  return null;
+  return key === 'idNumber' ? 'idNumber' : null;
 }
 
 export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
@@ -115,7 +93,6 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
   onSelectMember,
   onRemoveMember,
   onUpdateMember,
-  onApplyAddressToAll,
   onSaveMember,
   onSaveWholeFamily,
   isExtracting,
@@ -127,7 +104,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
     url: string;
   } | null>(null);
   const [batchFlash, setBatchFlash] = useState<
-    'tsv' | 'summary' | 'saved_one' | 'saved_all' | 'address_all' | null
+    'tsv' | 'summary' | 'saved_one' | 'saved_all' | null
   >(null);
 
   const activeIndex = members.findIndex((m) => m.localId === activeMemberId);
@@ -255,13 +232,6 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
     }
   };
 
-  const handleApplyAddress = () => {
-    if (!activeMember.address.trim()) return;
-    onApplyAddressToAll(activeMember.address);
-    setBatchFlash('address_all');
-    setTimeout(() => setBatchFlash(null), 1600);
-  };
-
   return (
     <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-5">
       {/* Shared Family Header & Household Holding Code */}
@@ -298,43 +268,21 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
         </div>
 
         {/* Shared Household Code */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-          <div className="flex-1">
-            <label
-              htmlFor="shared-household-code"
-              className="block text-xs font-medium text-slate-600 mb-1"
-            >
-              {t.householdCode}
-            </label>
-            <input
-              id="shared-household-code"
-              type="text"
-              value={householdCode}
-              onChange={(e) => onHouseholdCodeChange(e.target.value)}
-              placeholder="e.g. W4-H102"
-              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
-
-          {members.length > 1 && activeMember.address.trim() && (
-            <button
-              type="button"
-              onClick={handleApplyAddress}
-              className="min-h-[44px] sm:mt-5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              {batchFlash === 'address_all' ? (
-                <>
-                  <Check className="w-4 h-4 text-emerald-700" />
-                  <span>{t.addressApplied}</span>
-                </>
-              ) : (
-                <>
-                  <MapPin className="w-4 h-4" />
-                  <span>{t.applyAddressAll}</span>
-                </>
-              )}
-            </button>
-          )}
+        <div>
+          <label
+            htmlFor="shared-household-code"
+            className="block text-xs font-medium text-slate-600 mb-1"
+          >
+            {t.householdCode}
+          </label>
+          <input
+            id="shared-household-code"
+            type="text"
+            value={householdCode}
+            onChange={(e) => onHouseholdCodeChange(e.target.value)}
+            placeholder="e.g. W4-H102"
+            className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+          />
         </div>
       </div>
 

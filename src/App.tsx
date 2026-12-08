@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CapturePanel, ImageSlot } from './components/CapturePanel';
 import { CopyFieldDeck } from './components/CopyFieldDeck';
 import { HouseholdList } from './components/HouseholdList';
@@ -8,7 +8,9 @@ import {
   CensusRecord,
   ExtractedPerson,
   FamilyMemberDraft,
+  PhotoScanState,
   RelationshipType,
+  ScanProgress,
   SnippetKey,
   UiLanguage,
 } from './types';
@@ -77,7 +79,13 @@ export default function App() {
   const [activeMemberId, setActiveMemberId] = useState<string | null>(null);
   const [householdCode, setHouseholdCode] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
+  const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const deckRef = useRef<HTMLDivElement>(null);
+
+  const scrollToDeck = () => {
+    deckRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const [records, setRecords] = useState<CensusRecord[]>(() => {
     try {
@@ -131,11 +139,34 @@ export default function App() {
     );
   };
 
+  const waitForApiReady = async (maxWaitMs = 20000): Promise<boolean> => {
+    const deadline = Date.now() + maxWaitMs;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch('/api/health', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('application/json')) {
+          const data = (await res.json()) as { ok?: boolean };
+          if (data?.ok) return true;
+        }
+      } catch {
+        // Server still booting
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    return false;
+  };
+
   const callExtractApi = async (
-    targetImages: ImageSlot[]
+    targetImages: ImageSlot[],
+    attempt = 0
   ): Promise<{ members: ExtractedPerson[]; imageRotations: number[] }> => {
     const res = await fetch('/api/extract', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         images: targetImages.map((img) => ({
@@ -160,8 +191,20 @@ export default function App() {
         rawBody.trimStart().startsWith('<') ||
         res.headers.get('content-type')?.includes('text/html');
       if (looksLikeHtml) {
+        if (attempt === 0) {
+          const ready = await waitForApiReady(20000);
+          if (ready) {
+            return callExtractApi(targetImages, 1);
+          }
+        }
+        const titleMatch = rawBody.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const pageTitle = titleMatch
+          ? titleMatch[1].replace(/\s+/g, ' ').trim().slice(0, 80)
+          : '';
         throw new Error(
-          `Extraction API returned an HTML page (HTTP ${res.status}). Please reload the page and try again.`
+          `Preview server is still starting or returned an HTML page${
+            pageTitle ? ` ("${pageTitle}")` : ''
+          } (HTTP ${res.status}). Please wait a few seconds and try again.`
         );
       }
       throw new Error(
@@ -183,90 +226,244 @@ export default function App() {
     };
   };
 
-  const resolveNeededRotations = (
-    count: number,
+  const resolveSingleRotation = (
     imageRotations: number[],
     detectedMembers: ExtractedPerson[]
-  ): number[] => {
+  ): number => {
     const normalizeDeg = (deg: unknown): number => {
       const n = ((Math.round(Number(deg)) % 360) + 360) % 360;
       return n === 90 || n === 180 || n === 270 ? n : 0;
     };
 
-    const result = Array.from({ length: count }, (_, idx) =>
-      normalizeDeg(imageRotations[idx] ?? 0)
-    );
+    const topRot = normalizeDeg(imageRotations[0] ?? 0);
+    if (topRot !== 0) return topRot;
 
     for (const m of detectedMembers) {
-      if (
-        typeof m.sourceImageIndex === 'number' &&
-        m.sourceImageIndex >= 0 &&
-        m.sourceImageIndex < count &&
-        result[m.sourceImageIndex] === 0
-      ) {
-        result[m.sourceImageIndex] = normalizeDeg(m.cardRotation);
-      }
-      if (
-        typeof m.addressImageIndex === 'number' &&
-        m.addressImageIndex >= 0 &&
-        m.addressImageIndex < count &&
-        result[m.addressImageIndex] === 0
-      ) {
-        result[m.addressImageIndex] = normalizeDeg(m.addressRotation);
-      }
+      const cr = normalizeDeg(m.cardRotation);
+      if (cr !== 0) return cr;
     }
+    return 0;
+  };
 
-    return result;
+  const isBackSideOnly = (p: ExtractedPerson): boolean => {
+    const hasIdentity = Boolean(
+      p.nameEn?.trim() || p.nameBn?.trim() || p.idNumber?.trim()
+    );
+    return !hasIdentity && Boolean(p.pinNumber?.trim());
   };
 
   const handleExtract = async (mode: 'replace' | 'append') => {
     setError(null);
     setIsExtracting(true);
+    setScanProgress(null);
+
+    const isAppend = mode === 'append' && members.length > 0;
+    let runningDrafts: FamilyMemberDraft[] = isAppend ? [...members] : [];
+    let firstSelectedId: string | null = isAppend ? activeMemberId : null;
+
+    if (!isAppend) {
+      setMembers([]);
+      setActiveMemberId(null);
+    }
+
     try {
-      const pass1 = await callExtractApi(images);
-      let activeImages = images;
-      let incoming = pass1.members;
-
-      if (images.length > 0) {
-        const rotations = resolveNeededRotations(
-          images.length,
-          pass1.imageRotations,
-          pass1.members
+      // Text-only paste mode: single fast call
+      if (images.length === 0) {
+        setScanProgress({
+          currentPhoto: 1,
+          totalPhotos: 1,
+          stage: 'scanning',
+          detectedCount: runningDrafts.length,
+        });
+        const res = await callExtractApi([]);
+        if (res.members.length === 0) {
+          throw new Error(
+            lang === 'bn'
+              ? 'কোনো এনআইডি বা জন্ম নিবন্ধন সনদ শনাক্ত করা যায়নি।'
+              : 'No readable NID or Birth Certificate fields found.'
+          );
+        }
+        const newDrafts = res.members.map((p, idx) =>
+          toDraft(p, runningDrafts.length + idx)
         );
-        const needsRotation = rotations.some((deg) => deg !== 0);
+        runningDrafts = [...runningDrafts, ...newDrafts];
+        setMembers(runningDrafts);
+        setActiveMemberId(firstSelectedId ?? newDrafts[0].localId);
+        return;
+      }
 
-        if (needsRotation) {
-          const uprightImages = await Promise.all(
-            images.map(async (img, idx) => {
-              const deg = rotations[idx] ?? 0;
-              if (deg === 0) return img;
-              const rotated = await rotateImageDataUrl(img.data, deg);
-              return {
-                ...img,
-                data: rotated.data,
-                mimeType: rotated.mimeType,
-              };
-            })
+      // Photo mode: scan one photo at a time so members appear immediately one by one
+      const workingImages = [...images];
+      const total = workingImages.length;
+      const photoStatuses: PhotoScanState[] = workingImages.map(() => 'pending');
+      const photoErrors: string[] = [];
+
+      for (let i = 0; i < total; i++) {
+        if (i > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 450));
+        }
+        photoStatuses[i] = 'scanning';
+        setScanProgress({
+          currentPhoto: i + 1,
+          totalPhotos: total,
+          stage: 'scanning',
+          detectedCount: runningDrafts.length,
+          photoStatuses: [...photoStatuses],
+        });
+
+        try {
+          let activePhoto = workingImages[i];
+          const pass1 = await callExtractApi([activePhoto]);
+          let incoming = pass1.members;
+
+          const rotDeg = resolveSingleRotation(
+            pass1.imageRotations,
+            pass1.members
+          );
+          if (rotDeg !== 0) {
+            const rotated = await rotateImageDataUrl(activePhoto.data, rotDeg);
+            const uprightPhoto: ImageSlot = {
+              ...activePhoto,
+              data: rotated.data,
+              mimeType: rotated.mimeType,
+            };
+            workingImages[i] = uprightPhoto;
+            setImages([...workingImages]);
+
+            const pass1Readable =
+              incoming.length > 0 &&
+              incoming.some(
+                (m) =>
+                  Boolean(m.idNumber?.trim()) ||
+                  Boolean(m.nameEn?.trim()) ||
+                  Boolean(m.nameBn?.trim())
+              );
+
+            // Only spend a second API call if pass1 failed to read any main fields
+            if (!pass1Readable) {
+              setScanProgress({
+                currentPhoto: i + 1,
+                totalPhotos: total,
+                stage: 'rotating',
+                detectedCount: runningDrafts.length,
+                photoStatuses: [...photoStatuses],
+              });
+              try {
+                const pass2 = await callExtractApi([uprightPhoto]);
+                if (pass2.members.length > 0) {
+                  activePhoto = uprightPhoto;
+                  incoming = pass2.members;
+                }
+              } catch {
+                // Keep pass1 results if pass2 fails
+              }
+            }
+          }
+
+          if (incoming.length === 0) {
+            photoStatuses[i] = 'done';
+            setScanProgress({
+              currentPhoto: i + 1,
+              totalPhotos: total,
+              stage: 'scanning',
+              detectedCount: runningDrafts.length,
+              photoStatuses: [...photoStatuses],
+            });
+            continue;
+          }
+
+          // Normalize indices to single-photo array for snippet cropping
+          const normalizedPersons = incoming.map((p) => ({
+            ...p,
+            sourceImageIndex: 0,
+          }));
+          const snippetsList = await extractFieldSnippetsForMembers(
+            normalizedPersons,
+            [activePhoto.data]
           );
 
-          // Reflect upright images in the tray
-          setImages(uprightImages);
-
-          try {
-            const pass2 = await callExtractApi(uprightImages);
-            if (pass2.members.length > 0) {
-              activeImages = uprightImages;
-              incoming = pass2.members;
+          const prevCount = runningDrafts.length;
+          const newlyAdded: FamilyMemberDraft[] = [];
+          normalizedPersons.forEach((p, idx) => {
+            const snips = snippetsList[idx];
+            if (isBackSideOnly(p) && runningDrafts.length > 0) {
+              // Merge back-side barcode PIN into most recent member lacking a PIN
+              let targetIdx = -1;
+              for (let k = runningDrafts.length - 1; k >= 0; k--) {
+                if (!runningDrafts[k].pinNumber.trim()) {
+                  targetIdx = k;
+                  break;
+                }
+              }
+              if (targetIdx === -1) targetIdx = runningDrafts.length - 1;
+              const prevTarget = runningDrafts[targetIdx];
+              runningDrafts[targetIdx] = {
+                ...prevTarget,
+                pinNumber: prevTarget.pinNumber || p.pinNumber,
+              };
+            } else {
+              const draft = toDraft(p, runningDrafts.length, snips);
+              runningDrafts.push(draft);
+              newlyAdded.push(draft);
             }
-          } catch {
-            // If Pass 2 fails (e.g. rate limit), keep Pass 1 results using original images
-            activeImages = images;
-            incoming = pass1.members;
+          });
+
+          photoStatuses[i] = 'done';
+          setMembers([...runningDrafts]);
+          setScanProgress({
+            currentPhoto: i + 1,
+            totalPhotos: total,
+            stage: 'scanning',
+            detectedCount: runningDrafts.length,
+            photoStatuses: [...photoStatuses],
+          });
+
+          if (!firstSelectedId && newlyAdded.length > 0) {
+            firstSelectedId = newlyAdded[0].localId;
+            setActiveMemberId(firstSelectedId);
+          } else if (!firstSelectedId && runningDrafts.length > 0) {
+            firstSelectedId = runningDrafts[0].localId;
+            setActiveMemberId(firstSelectedId);
+          }
+
+          if (
+            prevCount === 0 &&
+            runningDrafts.length > 0 &&
+            typeof window !== 'undefined' &&
+            window.innerWidth < 1024
+          ) {
+            setTimeout(scrollToDeck, 120);
+          }
+        } catch (photoErr) {
+          photoStatuses[i] = 'error';
+          setScanProgress({
+            currentPhoto: i + 1,
+            totalPhotos: total,
+            stage: 'scanning',
+            detectedCount: runningDrafts.length,
+            photoStatuses: [...photoStatuses],
+          });
+          const msg =
+            photoErr instanceof Error
+              ? photoErr.message
+              : 'Failed to read photo.';
+          photoErrors.push(`Photo #${i + 1}: ${msg}`);
+          // Stop early if API returned HTML proxy error or quota 429
+          if (
+            msg.includes('HTML page') ||
+            msg.includes('quota') ||
+            msg.includes('429')
+          ) {
+            if (runningDrafts.length === 0) throw photoErr;
+            break;
           }
         }
       }
 
-      if (incoming.length === 0) {
+      if (runningDrafts.length === 0) {
+        if (photoErrors.length > 0) {
+          throw new Error(photoErrors[0]);
+        }
         throw new Error(
           lang === 'bn'
             ? 'কোনো এনআইডি বা জন্ম নিবন্ধন সনদ শনাক্ত করা যায়নি। আরও পরিষ্কার ছবি দিন।'
@@ -274,34 +471,20 @@ export default function App() {
         );
       }
 
-      const snippetsList = await extractFieldSnippetsForMembers(
-        incoming,
-        activeImages.map((img) => img.data)
-      );
+      if (photoErrors.length > 0) {
+        setError(photoErrors[0]);
+      }
 
-      const drafts = incoming.map((p, idx) =>
-        toDraft(
-          p,
-          mode === 'append' ? members.length + idx : idx,
-          snippetsList[idx]
-        )
-      );
-
-      if (mode === 'append' && members.length > 0) {
-        setMembers((prev) => [...prev, ...drafts]);
-        setActiveMemberId(drafts[0].localId);
-        // Clear tray so enumerator can immediately snap the next person
+      if (isAppend) {
         setImages([]);
         setRawText('');
-      } else {
-        setMembers(drafts);
-        setActiveMemberId(drafts[0].localId);
       }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Unexpected extraction error.'
       );
     } finally {
+      setScanProgress(null);
       setIsExtracting(false);
     }
   };
@@ -322,14 +505,6 @@ export default function App() {
     });
   };
 
-  const handleApplyAddressToAll = (address: string) => {
-    const cleanAddr = address.trim();
-    if (!cleanAddr) return;
-    setMembers((prev) =>
-      prev.map((m) => (m.address.trim() ? m : { ...m, address: cleanAddr }))
-    );
-  };
-
   const draftToCensusRecord = (draft: FamilyMemberDraft): CensusRecord => ({
     documentType: draft.documentType,
     nameEn: draft.nameEn,
@@ -342,11 +517,6 @@ export default function App() {
     motherNameBn: draft.motherNameBn,
     motherNameEn: draft.motherNameEn,
     spouseNameBn: draft.spouseNameBn,
-    gender: draft.gender,
-    bloodGroup: draft.bloodGroup,
-    birthPlace: draft.birthPlace,
-    address: draft.address,
-    issueDate: draft.issueDate,
     confidenceNote: draft.confidenceNote,
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     savedAt: new Date().toISOString(),
@@ -380,11 +550,6 @@ export default function App() {
       motherNameBn: rec.motherNameBn,
       motherNameEn: rec.motherNameEn,
       spouseNameBn: rec.spouseNameBn,
-      gender: rec.gender,
-      bloodGroup: rec.bloodGroup,
-      birthPlace: rec.birthPlace,
-      address: rec.address,
-      issueDate: rec.issueDate,
       confidenceNote: rec.confidenceNote,
       localId: `loaded-${rec.id}`,
       relationship: rec.relationship || 'Head',
@@ -548,11 +713,12 @@ export default function App() {
                 }}
                 hasActiveMembers={members.length > 0}
                 isExtracting={isExtracting}
+                scanProgress={scanProgress}
                 error={error}
               />
             </div>
 
-            <div className="lg:col-span-7">
+            <div ref={deckRef} className="lg:col-span-7 scroll-mt-20">
               <CopyFieldDeck
                 lang={lang}
                 members={members}
@@ -562,7 +728,6 @@ export default function App() {
                 onSelectMember={setActiveMemberId}
                 onRemoveMember={handleRemoveMember}
                 onUpdateMember={handleUpdateMember}
-                onApplyAddressToAll={handleApplyAddressToAll}
                 onSaveMember={handleSaveMember}
                 onSaveWholeFamily={handleSaveWholeFamily}
                 isExtracting={isExtracting}

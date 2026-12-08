@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
+  Check,
   FileText,
   ImagePlus,
   Loader2,
@@ -10,7 +11,7 @@ import {
   ScanLine,
   X,
 } from 'lucide-react';
-import { UiLanguage } from '../types';
+import { ScanProgress, UiLanguage } from '../types';
 import { getText } from '../i18n';
 import { compressImageToDataUrl } from '../utils/formatters';
 
@@ -34,6 +35,7 @@ interface CapturePanelProps {
   onClearTray: () => void;
   hasActiveMembers: boolean;
   isExtracting: boolean;
+  scanProgress: ScanProgress | null;
   error: string | null;
 }
 
@@ -53,6 +55,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
   onClearTray,
   hasActiveMembers,
   isExtracting,
+  scanProgress,
   error,
 }) => {
   const t = getText(lang);
@@ -85,7 +88,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           );
         }
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1600 } },
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
           audio: false,
         });
         if (cancelled) {
@@ -148,15 +151,25 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
   const captureLiveFrame = () => {
     if (!videoRef.current || images.length >= MAX_IMAGES) return;
     const video = videoRef.current;
-    const width = video.videoWidth || 1280;
-    const height = video.videoHeight || 720;
+    let width = video.videoWidth || 1280;
+    let height = video.videoHeight || 720;
+    const maxDim = 1280;
+    if (width > maxDim || height > maxDim) {
+      if (width >= height) {
+        height = Math.round((height * maxDim) / width);
+        width = maxDim;
+      } else {
+        width = Math.round((width * maxDim) / height);
+        height = maxDim;
+      }
+    }
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, width, height);
-    const data = canvas.toDataURL('image/jpeg', 0.88);
+    const data = canvas.toDataURL('image/jpeg', 0.82);
     onAddImages([
       {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -304,18 +317,48 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           {/* Thumbnail Grid */}
           {images.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {images.map((img, index) => (
+              {images.map((img, index) => {
+                const photoState = scanProgress?.photoStatuses?.[index];
+                const isScanningThis =
+                  isExtracting &&
+                  (photoState === 'scanning' ||
+                    (photoState === undefined &&
+                      scanProgress !== null &&
+                      scanProgress.currentPhoto === index + 1));
+                const isDoneThis = isExtracting && photoState === 'done';
+                const isErrorThis = isExtracting && photoState === 'error';
+                return (
                 <div
                   key={img.id}
-                  className="relative group rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[4/3]"
+                  className={`relative group rounded-xl overflow-hidden border bg-slate-100 aspect-[4/3] transition-all ${
+                    isScanningThis
+                      ? 'border-emerald-600 ring-2 ring-emerald-500/40'
+                      : isDoneThis
+                        ? 'border-emerald-500'
+                        : isErrorThis
+                          ? 'border-rose-400'
+                          : 'border-slate-200'
+                  }`}
                 >
                   <img
                     src={img.data}
                     alt={`Document photo ${index + 1}`}
                     className="w-full h-full object-contain"
                   />
-                  <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[11px] font-mono tabular-nums">
+                  <span
+                    className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-white text-[11px] font-mono tabular-nums inline-flex items-center gap-1 ${
+                      isScanningThis
+                        ? 'bg-emerald-700'
+                        : isDoneThis
+                          ? 'bg-emerald-600'
+                          : isErrorThis
+                            ? 'bg-rose-700'
+                            : 'bg-slate-900/75'
+                    }`}
+                  >
                     #{index + 1}
+                    {isScanningThis && <Loader2 className="w-3 h-3 animate-spin" />}
+                    {isDoneThis && <Check className="w-3 h-3" />}
                   </span>
                   <button
                     type="button"
@@ -335,7 +378,8 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -424,7 +468,11 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           {isExtracting ? (
             <>
               <Loader2 className="w-5 h-5 animate-spin" />
-              <span>{t.extracting}</span>
+              <span>
+                {scanProgress && scanProgress.totalPhotos > 1
+                  ? `${t.extracting} (${scanProgress.currentPhoto}/${scanProgress.totalPhotos})`
+                  : t.extracting}
+              </span>
             </>
           ) : (
             <>
