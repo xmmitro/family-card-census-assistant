@@ -26,6 +26,8 @@ export const COPY_TEXT = {
     pastePlaceholder:
       'Paste raw text from Google Lens, QR/PDF417 barcode scanner, or SMS here...',
     extractNewBtn: 'Scan Family Batch',
+    rescanAllBtn: 'Rescan All',
+    retryUnfinishedBtn: 'Retry Unfinished',
     addToFamilyBtn: 'Add to Current Family',
     extracting: 'Reading cards...',
     clearAll: 'Clear Tray',
@@ -117,6 +119,8 @@ export const COPY_TEXT = {
     pastePlaceholder:
       'গুগল লেন্স, বারকোড স্ক্যানার বা যেকোনো কার্ডের টেক্সট এখানে পেস্ট করুন...',
     extractNewBtn: 'পরিবার স্ক্যান করুন',
+    rescanAllBtn: 'সবগুলো পুনরায় স্ক্যান',
+    retryUnfinishedBtn: 'অসম্পূর্ণ ছবি স্ক্যান',
     addToFamilyBtn: 'চলতি পরিবারে যোগ করুন',
     extracting: 'তথ্য পড়া হচ্ছে...',
     clearAll: 'মুছুন',

@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   FileText,
   ImagePlus,
   Loader2,
@@ -13,7 +15,7 @@ import {
   ScanLine,
   X,
 } from 'lucide-react';
-import { ScanProgress, UiLanguage } from '../types';
+import { PhotoScanState, ScanProgress, UiLanguage } from '../types';
 import { getText } from '../i18n';
 import { compressImageToDataUrl } from '../utils/formatters';
 
@@ -21,6 +23,8 @@ export interface ImageSlot {
   id: string;
   data: string;
   mimeType: string;
+  scanStatus?: PhotoScanState;
+  scanError?: string;
 }
 
 interface CapturePanelProps {
@@ -33,7 +37,7 @@ interface CapturePanelProps {
   onRemoveImage: (id: string) => void;
   onRotateImage: (id: string) => void;
   onRawTextChange: (text: string) => void;
-  onExtract: (mode: 'replace' | 'append') => void;
+  onExtract: (mode: 'replace' | 'append' | 'retry') => void;
   onClearTray: () => void;
   hasActiveMembers: boolean;
   isExtracting: boolean;
@@ -162,6 +166,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           data: compressed.data,
           mimeType: compressed.mimeType,
+          scanStatus: 'pending',
         });
       } catch (err) {
         console.error(err);
@@ -176,9 +181,9 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
   const captureLiveFrame = () => {
     if (!videoRef.current || images.length >= MAX_IMAGES) return;
     const video = videoRef.current;
-    let width = video.videoWidth || 1280;
-    let height = video.videoHeight || 720;
-    const maxDim = 1280;
+    let width = video.videoWidth || 1024;
+    let height = video.videoHeight || 576;
+    const maxDim = 1024;
     if (width > maxDim || height > maxDim) {
       if (width >= height) {
         height = Math.round((height * maxDim) / width);
@@ -194,12 +199,13 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, width, height);
-    const data = canvas.toDataURL('image/jpeg', 0.82);
+    const data = canvas.toDataURL('image/jpeg', 0.76);
     onAddImages([
       {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         data,
         mimeType: 'image/jpeg',
+        scanStatus: 'pending',
       },
     ]);
     if (images.length + 1 >= MAX_IMAGES) {
@@ -210,6 +216,14 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
   const canExtract =
     !isExtracting &&
     (inputMode === 'photos' ? images.length > 0 : rawText.trim().length > 0);
+  const doneCount = images.filter((img) => img.scanStatus === 'done').length;
+  const unfinishedCount = images.filter(
+    (img) => img.scanStatus !== 'done'
+  ).length;
+  const hasPartialProgress =
+    inputMode === 'photos' && doneCount > 0 && unfinishedCount > 0;
+  const allPhotosDone =
+    inputMode === 'photos' && images.length > 0 && unfinishedCount === 0;
 
   return (
     <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-5">
@@ -331,7 +345,8 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               <button
                 type="button"
                 onClick={onClearTray}
-                className="min-h-[36px] px-2.5 text-xs font-medium text-slate-600 hover:text-rose-700 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                disabled={isExtracting}
+                className="min-h-[36px] px-2.5 text-xs font-medium text-slate-600 hover:text-rose-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>{t.clearAll}</span>
@@ -343,26 +358,30 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           {images.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {images.map((img, index) => {
-                const photoState = scanProgress?.photoStatuses?.[index];
-                const isScanningThis =
-                  isExtracting &&
-                  (photoState === 'scanning' ||
-                    (photoState === undefined &&
-                      scanProgress !== null &&
-                      scanProgress.currentPhoto === index + 1));
-                const isDoneThis = isExtracting && photoState === 'done';
-                const isErrorThis = isExtracting && photoState === 'error';
+                const photoState =
+                  img.scanStatus ?? scanProgress?.photoStatuses?.[index];
+                const isScanningThis = photoState === 'scanning';
+                const isDoneThis = photoState === 'done';
+                const isErrorThis = photoState === 'error';
+                const isPendingAfterPartial =
+                  !isExtracting &&
+                  doneCount > 0 &&
+                  (photoState === 'pending' || photoState === undefined);
+
                 return (
                 <div
                   key={img.id}
+                  title={isErrorThis && img.scanError ? img.scanError : undefined}
                   className={`relative group rounded-xl overflow-hidden border bg-slate-100 aspect-[4/3] transition-all ${
                     isScanningThis
                       ? 'border-emerald-600 ring-2 ring-emerald-500/40'
                       : isDoneThis
                         ? 'border-emerald-500'
                         : isErrorThis
-                          ? 'border-rose-400'
-                          : 'border-slate-200 hover:border-emerald-400'
+                          ? 'border-rose-500 ring-1 ring-rose-400/50'
+                          : isPendingAfterPartial
+                            ? 'border-amber-400'
+                            : 'border-slate-200 hover:border-emerald-400'
                   }`}
                 >
                   <button
@@ -394,27 +413,33 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                           ? 'bg-emerald-600'
                           : isErrorThis
                             ? 'bg-rose-700'
-                            : 'bg-slate-900/75'
+                            : isPendingAfterPartial
+                              ? 'bg-amber-600'
+                              : 'bg-slate-900/75'
                     }`}
                   >
                     #{index + 1}
                     {isScanningThis && <Loader2 className="w-3 h-3 animate-spin" />}
                     {isDoneThis && <Check className="w-3 h-3" />}
+                    {isErrorThis && <AlertTriangle className="w-3 h-3" />}
+                    {isPendingAfterPartial && <Clock className="w-3 h-3" />}
                   </span>
                   <button
                     type="button"
                     onClick={() => onRotateImage(img.id)}
+                    disabled={isExtracting}
                     title={t.rotatePhoto}
                     aria-label={`${t.rotatePhoto} ${index + 1}`}
-                    className="absolute top-1 right-10 min-w-[32px] min-h-[32px] rounded-lg bg-slate-900/80 hover:bg-emerald-700 text-white flex items-center justify-center transition-colors cursor-pointer"
+                    className="absolute top-1 right-10 min-w-[32px] min-h-[32px] rounded-lg bg-slate-900/80 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <RotateCw className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => onRemoveImage(img.id)}
+                    disabled={isExtracting}
                     aria-label={`Remove photo ${index + 1}`}
-                    className="absolute top-1 right-1 min-w-[32px] min-h-[32px] rounded-lg bg-slate-900/80 hover:bg-rose-700 text-white flex items-center justify-center transition-colors cursor-pointer"
+                    className="absolute top-1 right-1 min-w-[32px] min-h-[32px] rounded-lg bg-slate-900/80 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -430,7 +455,8 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               <button
                 type="button"
                 onClick={() => cameraInputRef.current?.click()}
-                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                disabled={isExtracting}
+                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
                 <span>{t.takePhoto}</span>
@@ -438,7 +464,8 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               <button
                 type="button"
                 onClick={() => galleryInputRef.current?.click()}
-                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                disabled={isExtracting}
+                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <ImagePlus className="w-4 h-4" />
                 <span>{t.chooseFile}</span>
@@ -446,7 +473,8 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               <button
                 type="button"
                 onClick={() => setIsLiveCameraOpen((v) => !v)}
-                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                disabled={isExtracting}
+                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <ScanLine className="w-4 h-4" />
                 <span>{t.liveCamera}</span>
@@ -500,39 +528,67 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
 
       {/* Extract CTAs */}
       <div className="flex flex-col sm:flex-row items-stretch gap-2.5 pt-1">
-        <button
-          type="button"
-          onClick={() => onExtract('replace')}
-          disabled={!canExtract}
-          className="flex-1 min-h-[50px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
-        >
-          {isExtracting ? (
-            <>
-              <Loader2 className="w-5 h-5 animate-spin" />
+        {!isExtracting && hasPartialProgress ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onExtract('retry')}
+              disabled={!canExtract}
+              className="flex-1 min-h-[50px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+            >
+              <RotateCcw className="w-4 h-4" />
               <span>
-                {scanProgress && scanProgress.totalPhotos > 1
-                  ? `${t.extracting} (${scanProgress.currentPhoto}/${scanProgress.totalPhotos})`
-                  : t.extracting}
+                {t.retryUnfinishedBtn} ({unfinishedCount})
               </span>
-            </>
-          ) : (
-            <>
-              <ScanLine className="w-5 h-5" />
-              <span>{t.extractNewBtn}</span>
-            </>
-          )}
-        </button>
+            </button>
 
-        {hasActiveMembers && (
-          <button
-            type="button"
-            onClick={() => onExtract('append')}
-            disabled={!canExtract}
-            className="min-h-[50px] px-4 py-3 rounded-xl border border-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 text-emerald-900 text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{t.addToFamilyBtn}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onExtract('replace')}
+              disabled={!canExtract}
+              className="min-h-[50px] px-4 py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:bg-slate-100 disabled:text-slate-400 text-slate-800 text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <ScanLine className="w-4 h-4" />
+              <span>{t.rescanAllBtn}</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => onExtract('replace')}
+              disabled={!canExtract}
+              className="flex-1 min-h-[50px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+            >
+              {isExtracting ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <span>
+                    {scanProgress && scanProgress.totalPhotos > 1
+                      ? `${t.extracting} (${scanProgress.currentPhoto}/${scanProgress.totalPhotos})`
+                      : t.extracting}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ScanLine className="w-5 h-5" />
+                  <span>{allPhotosDone ? t.rescanAllBtn : t.extractNewBtn}</span>
+                </>
+              )}
+            </button>
+
+            {hasActiveMembers && (
+              <button
+                type="button"
+                onClick={() => onExtract('append')}
+                disabled={!canExtract}
+                className="min-h-[50px] px-4 py-3 rounded-xl border border-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 text-emerald-900 text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{t.addToFamilyBtn}</span>
+              </button>
+            )}
+          </>
         )}
       </div>
 
@@ -591,9 +647,10 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onRotateImage(previewImage.id)}
+                  disabled={isExtracting}
                   title={t.rotatePhoto}
                   aria-label={t.rotatePhoto}
-                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                 >
                   <RotateCw className="w-4 h-4" />
                   <span className="hidden sm:inline">{t.rotatePhoto}</span>

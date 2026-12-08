@@ -151,6 +151,7 @@ export default function App() {
   const t = getText(lang);
 
   const handleNewFamily = () => {
+    if (isExtracting) return;
     setImages([]);
     setRawText('');
     setMembers([]);
@@ -162,13 +163,20 @@ export default function App() {
   };
 
   const handleRotateImage = async (id: string) => {
+    if (isExtracting) return;
     const target = images.find((item) => item.id === id);
     if (!target) return;
     const rotated = await rotateImageDataUrl(target.data, 90);
     setImages((prev) =>
       prev.map((item) =>
         item.id === id
-          ? { ...item, data: rotated.data, mimeType: rotated.mimeType }
+          ? {
+              ...item,
+              data: rotated.data,
+              mimeType: rotated.mimeType,
+              scanStatus: 'pending',
+              scanError: undefined,
+            }
           : item
       )
     );
@@ -195,11 +203,15 @@ export default function App() {
     return false;
   };
 
-  const callExtractApi = async (
+  const callExtractStreamApi = async (
     targetImages: ImageSlot[],
+    handlers: {
+      onRotations?: (rotations: number[]) => void;
+      onMember?: (member: ExtractedPerson) => void;
+    },
     attempt = 0
   ): Promise<{ members: ExtractedPerson[]; imageRotations: number[] }> => {
-    const res = await fetch('/api/extract', {
+    const res = await fetch('/api/extract/stream', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
@@ -213,51 +225,109 @@ export default function App() {
       }),
     });
 
-    const rawBody = await res.text();
-    let payload: {
-      members?: ExtractedPerson[];
-      imageRotations?: number[];
-      error?: string;
-    } | null = null;
-    try {
-      payload = rawBody ? JSON.parse(rawBody) : null;
-    } catch {
-      const looksLikeHtml =
-        rawBody.trimStart().startsWith('<') ||
-        res.headers.get('content-type')?.includes('text/html');
-      if (looksLikeHtml) {
-        if (attempt === 0) {
-          const ready = await waitForApiReady(20000);
-          if (ready) {
-            return callExtractApi(targetImages, 1);
-          }
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('text/html')) {
+      const htmlText = await res.text();
+      if (attempt === 0) {
+        const ready = await waitForApiReady(20000);
+        if (ready) {
+          return callExtractStreamApi(targetImages, handlers, 1);
         }
-        const titleMatch = rawBody.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-        const pageTitle = titleMatch
-          ? titleMatch[1].replace(/\s+/g, ' ').trim().slice(0, 80)
-          : '';
-        throw new Error(
-          `Preview server is still starting or returned an HTML page${
-            pageTitle ? ` ("${pageTitle}")` : ''
-          } (HTTP ${res.status}). Please wait a few seconds and try again.`
-        );
       }
+      const titleMatch = htmlText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const pageTitle = titleMatch
+        ? titleMatch[1].replace(/\s+/g, ' ').trim().slice(0, 80)
+        : '';
       throw new Error(
-        `Unexpected server response (HTTP ${res.status}). Please try again.`
+        `Preview server is still starting or returned an HTML page${
+          pageTitle ? ` ("${pageTitle}")` : ''
+        } (HTTP ${res.status}). Please wait a few seconds and tap Retry Unfinished.`
       );
     }
 
     if (!res.ok) {
-      throw new Error(
-        payload?.error || `Extraction failed (HTTP ${res.status}).`
-      );
+      const errBody = await res.text();
+      let msg = `Extraction failed (HTTP ${res.status}).`;
+      try {
+        const parsed = JSON.parse(errBody) as { error?: string };
+        if (parsed?.error) msg = parsed.error;
+      } catch {
+        // Keep HTTP error fallback
+      }
+      const err = new Error(msg) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
+    }
+
+    if (!res.body) {
+      const text = await res.text();
+      const parsed = JSON.parse(text) as {
+        members?: ExtractedPerson[];
+        imageRotations?: number[];
+      };
+      const membersList = Array.isArray(parsed?.members) ? parsed.members : [];
+      const rotations = Array.isArray(parsed?.imageRotations)
+        ? parsed.imageRotations
+        : [];
+      if (rotations.length > 0) handlers.onRotations?.(rotations);
+      for (const m of membersList) handlers.onMember?.(m);
+      return { members: membersList, imageRotations: rotations };
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let lineBuffer = '';
+    const collectedMembers: ExtractedPerson[] = [];
+    let collectedRotations: number[] = [];
+
+    const processLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      const evt = JSON.parse(trimmed) as {
+        type?: string;
+        imageRotations?: number[];
+        member?: ExtractedPerson;
+        error?: string;
+        status?: number;
+        partialCount?: number;
+      };
+      if (evt.type === 'rotations' && Array.isArray(evt.imageRotations)) {
+        collectedRotations = evt.imageRotations;
+        handlers.onRotations?.(evt.imageRotations);
+      } else if (evt.type === 'member' && evt.member) {
+        collectedMembers.push(evt.member);
+        handlers.onMember?.(evt.member);
+      } else if (evt.type === 'done' && Array.isArray(evt.imageRotations)) {
+        if (collectedRotations.length === 0) {
+          collectedRotations = evt.imageRotations;
+        }
+      } else if (evt.type === 'error') {
+        const streamErr = new Error(
+          evt.error || 'Extraction stream interrupted.'
+        ) as Error & { status?: number; partialCount?: number };
+        streamErr.status = evt.status;
+        streamErr.partialCount = evt.partialCount ?? collectedMembers.length;
+        throw streamErr;
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      lineBuffer += decoder.decode(value, { stream: true });
+      const lines = lineBuffer.split('\n');
+      lineBuffer = lines.pop() ?? '';
+      for (const line of lines) {
+        processLine(line);
+      }
+    }
+    if (lineBuffer.trim()) {
+      processLine(lineBuffer);
     }
 
     return {
-      members: Array.isArray(payload?.members) ? payload.members : [],
-      imageRotations: Array.isArray(payload?.imageRotations)
-        ? payload.imageRotations
-        : [],
+      members: collectedMembers,
+      imageRotations: collectedRotations,
     };
   };
 
@@ -287,7 +357,7 @@ export default function App() {
     return !hasIdentity && Boolean(p.pinNumber?.trim());
   };
 
-  const handleExtract = async (mode: 'replace' | 'append') => {
+  const handleExtract = async (mode: 'replace' | 'append' | 'retry') => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setError(
         lang === 'bn'
@@ -301,7 +371,8 @@ export default function App() {
     setIsExtracting(true);
     setScanProgress(null);
 
-    const isAppend = mode === 'append' && members.length > 0;
+    const isAppend =
+      (mode === 'append' || mode === 'retry') && members.length > 0;
     let runningDrafts: FamilyMemberDraft[] = isAppend ? [...members] : [];
     let firstSelectedId: string | null = isAppend ? activeMemberId : null;
 
@@ -311,8 +382,73 @@ export default function App() {
       setFamilyGroupId(createFamilyGroupId());
     }
 
+    const appendStreamedPerson = (
+      person: ExtractedPerson,
+      snippetSourceDataUrl?: string
+    ) => {
+      const normalizedPerson: ExtractedPerson = {
+        ...person,
+        sourceImageIndex: 0,
+      };
+      const prevCount = runningDrafts.length;
+
+      if (isBackSideOnly(normalizedPerson) && runningDrafts.length > 0) {
+        let targetIdx = -1;
+        for (let k = runningDrafts.length - 1; k >= 0; k--) {
+          if (!runningDrafts[k].pinNumber.trim()) {
+            targetIdx = k;
+            break;
+          }
+        }
+        if (targetIdx === -1) targetIdx = runningDrafts.length - 1;
+        const prevTarget = runningDrafts[targetIdx];
+        runningDrafts[targetIdx] = {
+          ...prevTarget,
+          pinNumber: prevTarget.pinNumber || normalizedPerson.pinNumber,
+        };
+        setMembers([...runningDrafts]);
+        return;
+      }
+
+      const draft = toDraft(normalizedPerson, runningDrafts.length);
+      runningDrafts.push(draft);
+      setMembers([...runningDrafts]);
+
+      if (!firstSelectedId) {
+        firstSelectedId = draft.localId;
+        setActiveMemberId(firstSelectedId);
+      }
+
+      if (
+        prevCount === 0 &&
+        runningDrafts.length > 0 &&
+        typeof window !== 'undefined' &&
+        window.innerWidth < 1024
+      ) {
+        setTimeout(scrollToDeck, 120);
+      }
+
+      if (snippetSourceDataUrl && normalizedPerson.fieldBoxes?.idNumber) {
+        extractFieldSnippetsForMembers(
+          [normalizedPerson],
+          [snippetSourceDataUrl]
+        )
+          .then((snippetsList) => {
+            const snips = snippetsList[0];
+            if (!snips || Object.keys(snips).length === 0) return;
+            runningDrafts = runningDrafts.map((m) =>
+              m.localId === draft.localId ? { ...m, fieldSnippets: snips } : m
+            );
+            setMembers([...runningDrafts]);
+          })
+          .catch(() => {
+            // Snippet crop is an optional visual aid
+          });
+      }
+    };
+
     try {
-      // Text-only paste mode: single fast call
+      // Text-only paste mode: single fast streaming call
       if (images.length === 0) {
         setScanProgress({
           currentPhoto: 1,
@@ -320,190 +456,231 @@ export default function App() {
           stage: 'scanning',
           detectedCount: runningDrafts.length,
         });
-        const res = await callExtractApi([]);
-        if (res.members.length === 0) {
+        let textCount = 0;
+        await callExtractStreamApi([], {
+          onMember: (p) => {
+            textCount++;
+            appendStreamedPerson(p);
+          },
+        });
+        if (textCount === 0) {
           throw new Error(
             lang === 'bn'
               ? 'কোনো এনআইডি বা জন্ম নিবন্ধন সনদ শনাক্ত করা যায়নি।'
               : 'No readable NID or Birth Certificate fields found.'
           );
         }
-        const newDrafts = res.members.map((p, idx) =>
-          toDraft(p, runningDrafts.length + idx)
-        );
-        runningDrafts = [...runningDrafts, ...newDrafts];
-        setMembers(runningDrafts);
-        setActiveMemberId(firstSelectedId ?? newDrafts[0].localId);
         return;
       }
 
-      // Photo mode: scan one photo at a time so members appear immediately one by one
-      const workingImages = [...images];
-      const total = workingImages.length;
-      const photoStatuses: PhotoScanState[] = workingImages.map(() => 'pending');
-      const photoErrors: string[] = [];
+      // Photo mode: determine which images to scan
+      const workingImages: ImageSlot[] = images.map((img) =>
+        mode === 'replace'
+          ? { ...img, scanStatus: 'pending', scanError: undefined }
+          : { ...img }
+      );
+      setImages([...workingImages]);
 
-      for (let i = 0; i < total; i++) {
-        if (i > 0) {
-          await new Promise((resolve) => setTimeout(resolve, 450));
-        }
-        photoStatuses[i] = 'scanning';
+      let indicesToScan: number[];
+      if (mode === 'retry') {
+        indicesToScan = workingImages
+          .map((img, idx) => (img.scanStatus !== 'done' ? idx : -1))
+          .filter((idx) => idx >= 0);
+      } else if (mode === 'append') {
+        const pendingIndices = workingImages
+          .map((img, idx) => (img.scanStatus !== 'done' ? idx : -1))
+          .filter((idx) => idx >= 0);
+        indicesToScan =
+          pendingIndices.length > 0
+            ? pendingIndices
+            : workingImages.map((_, idx) => idx);
+      } else {
+        indicesToScan = workingImages.map((_, idx) => idx);
+      }
+
+      if (indicesToScan.length === 0) {
+        return;
+      }
+
+      const totalToScan = indicesToScan.length;
+      const photoErrors: string[] = [];
+      let completedInRun = 0;
+      let nextQueuePos = 0;
+      let stopQueue = false;
+
+      const syncScanProgress = (
+        stage: 'scanning' | 'rotating' = 'scanning'
+      ) => {
         setScanProgress({
-          currentPhoto: i + 1,
-          totalPhotos: total,
-          stage: 'scanning',
+          currentPhoto: Math.min(totalToScan, completedInRun + 1),
+          totalPhotos: totalToScan,
+          stage,
           detectedCount: runningDrafts.length,
-          photoStatuses: [...photoStatuses],
+          photoStatuses: workingImages.map(
+            (img) => img.scanStatus ?? 'pending'
+          ),
         });
+      };
+
+      const scanSinglePhotoAt = async (photoIdx: number) => {
+        workingImages[photoIdx] = {
+          ...workingImages[photoIdx],
+          scanStatus: 'scanning',
+          scanError: undefined,
+        };
+        setImages([...workingImages]);
+        syncScanProgress('scanning');
+
+        const scanInputPhoto = workingImages[photoIdx];
+        let uprightPhoto: ImageSlot | null = null;
+        let pendingRotationDeg = 0;
+        let rotationPromise: Promise<void> | null = null;
+        let pass1Readable = false;
+        let pass1Count = 0;
 
         try {
-          let activePhoto = workingImages[i];
-          const pass1 = await callExtractApi([activePhoto]);
-          let incoming = pass1.members;
+          const pass1 = await callExtractStreamApi([scanInputPhoto], {
+            onRotations: (rotations) => {
+              const deg = resolveSingleRotation(rotations, []);
+              if (deg !== 0 && !rotationPromise) {
+                pendingRotationDeg = deg;
+                rotationPromise = rotateImageDataUrl(scanInputPhoto.data, deg)
+                  .then((rotated) => {
+                    uprightPhoto = {
+                      ...scanInputPhoto,
+                      data: rotated.data,
+                      mimeType: rotated.mimeType,
+                    };
+                    workingImages[photoIdx] = {
+                      ...workingImages[photoIdx],
+                      data: rotated.data,
+                      mimeType: rotated.mimeType,
+                    };
+                    setImages([...workingImages]);
+                  })
+                  .catch(() => {
+                    // Keep original orientation if canvas rotate fails
+                  });
+              }
+            },
+            onMember: (member) => {
+              pass1Count++;
+              if (
+                Boolean(member.idNumber?.trim()) ||
+                Boolean(member.nameEn?.trim()) ||
+                Boolean(member.nameBn?.trim())
+              ) {
+                pass1Readable = true;
+              }
+              appendStreamedPerson(member, scanInputPhoto.data);
+              syncScanProgress('scanning');
+            },
+          });
 
-          const rotDeg = resolveSingleRotation(
-            pass1.imageRotations,
-            pass1.members
-          );
-          if (rotDeg !== 0) {
-            const rotated = await rotateImageDataUrl(activePhoto.data, rotDeg);
-            const uprightPhoto: ImageSlot = {
-              ...activePhoto,
-              data: rotated.data,
-              mimeType: rotated.mimeType,
-            };
-            workingImages[i] = uprightPhoto;
-            setImages([...workingImages]);
-
-            const pass1Readable =
-              incoming.length > 0 &&
-              incoming.some(
-                (m) =>
-                  Boolean(m.idNumber?.trim()) ||
-                  Boolean(m.nameEn?.trim()) ||
-                  Boolean(m.nameBn?.trim())
-              );
-
-            // Only spend a second API call if pass1 failed to read any main fields
-            if (!pass1Readable) {
-              setScanProgress({
-                currentPhoto: i + 1,
-                totalPhotos: total,
-                stage: 'rotating',
-                detectedCount: runningDrafts.length,
-                photoStatuses: [...photoStatuses],
-              });
+          if (rotationPromise) {
+            await rotationPromise;
+          } else {
+            const fallbackDeg = resolveSingleRotation(
+              pass1.imageRotations,
+              pass1.members
+            );
+            if (fallbackDeg !== 0) {
+              pendingRotationDeg = fallbackDeg;
               try {
-                const pass2 = await callExtractApi([uprightPhoto]);
-                if (pass2.members.length > 0) {
-                  activePhoto = uprightPhoto;
-                  incoming = pass2.members;
-                }
+                const rotated = await rotateImageDataUrl(
+                  scanInputPhoto.data,
+                  fallbackDeg
+                );
+                uprightPhoto = {
+                  ...scanInputPhoto,
+                  data: rotated.data,
+                  mimeType: rotated.mimeType,
+                };
+                workingImages[photoIdx] = {
+                  ...workingImages[photoIdx],
+                  data: rotated.data,
+                  mimeType: rotated.mimeType,
+                };
+                setImages([...workingImages]);
               } catch {
-                // Keep pass1 results if pass2 fails
+                // Keep original
               }
             }
           }
 
-          if (incoming.length === 0) {
-            photoStatuses[i] = 'done';
-            setScanProgress({
-              currentPhoto: i + 1,
-              totalPhotos: total,
-              stage: 'scanning',
-              detectedCount: runningDrafts.length,
-              photoStatuses: [...photoStatuses],
-            });
-            continue;
-          }
-
-          // Normalize indices to single-photo array for snippet cropping
-          const normalizedPersons = incoming.map((p) => ({
-            ...p,
-            sourceImageIndex: 0,
-          }));
-          const snippetsList = await extractFieldSnippetsForMembers(
-            normalizedPersons,
-            [activePhoto.data]
-          );
-
-          const prevCount = runningDrafts.length;
-          const newlyAdded: FamilyMemberDraft[] = [];
-          normalizedPersons.forEach((p, idx) => {
-            const snips = snippetsList[idx];
-            if (isBackSideOnly(p) && runningDrafts.length > 0) {
-              // Merge back-side barcode PIN into most recent member lacking a PIN
-              let targetIdx = -1;
-              for (let k = runningDrafts.length - 1; k >= 0; k--) {
-                if (!runningDrafts[k].pinNumber.trim()) {
-                  targetIdx = k;
-                  break;
-                }
-              }
-              if (targetIdx === -1) targetIdx = runningDrafts.length - 1;
-              const prevTarget = runningDrafts[targetIdx];
-              runningDrafts[targetIdx] = {
-                ...prevTarget,
-                pinNumber: prevTarget.pinNumber || p.pinNumber,
-              };
-            } else {
-              const draft = toDraft(p, runningDrafts.length, snips);
-              runningDrafts.push(draft);
-              newlyAdded.push(draft);
-            }
-          });
-
-          photoStatuses[i] = 'done';
-          setMembers([...runningDrafts]);
-          setScanProgress({
-            currentPhoto: i + 1,
-            totalPhotos: total,
-            stage: 'scanning',
-            detectedCount: runningDrafts.length,
-            photoStatuses: [...photoStatuses],
-          });
-
-          if (!firstSelectedId && newlyAdded.length > 0) {
-            firstSelectedId = newlyAdded[0].localId;
-            setActiveMemberId(firstSelectedId);
-          } else if (!firstSelectedId && runningDrafts.length > 0) {
-            firstSelectedId = runningDrafts[0].localId;
-            setActiveMemberId(firstSelectedId);
-          }
-
+          // Only spend a second API call if pass1 failed to read any main fields on a rotated card
           if (
-            prevCount === 0 &&
-            runningDrafts.length > 0 &&
-            typeof window !== 'undefined' &&
-            window.innerWidth < 1024
+            !pass1Readable &&
+            pass1Count === 0 &&
+            pendingRotationDeg !== 0 &&
+            uprightPhoto &&
+            !stopQueue
           ) {
-            setTimeout(scrollToDeck, 120);
+            syncScanProgress('rotating');
+            const retryPhoto = uprightPhoto;
+            try {
+              await callExtractStreamApi([retryPhoto], {
+                onMember: (member) => {
+                  appendStreamedPerson(member, retryPhoto.data);
+                  syncScanProgress('rotating');
+                },
+              });
+            } catch {
+              // Keep pass1 state if rotation pass fails
+            }
           }
+
+          workingImages[photoIdx] = {
+            ...workingImages[photoIdx],
+            scanStatus: 'done',
+            scanError: undefined,
+          };
+          completedInRun++;
+          setImages([...workingImages]);
+          syncScanProgress('scanning');
         } catch (photoErr) {
-          photoStatuses[i] = 'error';
-          setScanProgress({
-            currentPhoto: i + 1,
-            totalPhotos: total,
-            stage: 'scanning',
-            detectedCount: runningDrafts.length,
-            photoStatuses: [...photoStatuses],
-          });
           const msg =
             photoErr instanceof Error
               ? photoErr.message
               : 'Failed to read photo.';
-          photoErrors.push(`Photo #${i + 1}: ${msg}`);
-          // Stop early if API returned HTML proxy error or quota 429
+          const status =
+            typeof photoErr === 'object' &&
+            photoErr !== null &&
+            'status' in photoErr
+              ? Number((photoErr as { status?: number }).status)
+              : 0;
+
+          workingImages[photoIdx] = {
+            ...workingImages[photoIdx],
+            scanStatus: 'error',
+            scanError: msg,
+          };
+          completedInRun++;
+          setImages([...workingImages]);
+          syncScanProgress('scanning');
+          photoErrors.push(`Photo #${photoIdx + 1}: ${msg}`);
+
           if (
+            status === 429 ||
             msg.includes('HTML page') ||
             msg.includes('quota') ||
             msg.includes('429')
           ) {
-            if (runningDrafts.length === 0) throw photoErr;
-            break;
+            stopQueue = true;
           }
         }
-      }
+      };
+
+      const concurrency = Math.min(2, indicesToScan.length);
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (!stopQueue) {
+          const pos = nextQueuePos++;
+          if (pos >= indicesToScan.length) break;
+          await scanSinglePhotoAt(indicesToScan[pos]);
+        }
+      });
+
+      await Promise.all(workers);
 
       if (runningDrafts.length === 0) {
         if (photoErrors.length > 0) {
@@ -520,7 +697,7 @@ export default function App() {
         setError(photoErrors[0]);
       }
 
-      if (isAppend) {
+      if (mode === 'append' && photoErrors.length === 0) {
         setImages([]);
         setRawText('');
       }
@@ -769,7 +946,8 @@ export default function App() {
             <button
               type="button"
               onClick={handleNewFamily}
-              className="min-h-[40px] px-3.5 sm:px-4 py-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              disabled={isExtracting}
+              className="min-h-[40px] px-3.5 sm:px-4 py-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {t.newScan}
             </button>
@@ -837,16 +1015,19 @@ export default function App() {
                 onDocTypeHintChange={setDocTypeHint}
                 images={images}
                 rawText={rawText}
-                onAddImages={(added) =>
-                  setImages((prev) => [...prev, ...added].slice(0, 8))
-                }
-                onRemoveImage={(id) =>
-                  setImages((prev) => prev.filter((item) => item.id !== id))
-                }
+                onAddImages={(added) => {
+                  if (isExtracting) return;
+                  setImages((prev) => [...prev, ...added].slice(0, 8));
+                }}
+                onRemoveImage={(id) => {
+                  if (isExtracting) return;
+                  setImages((prev) => prev.filter((item) => item.id !== id));
+                }}
                 onRotateImage={handleRotateImage}
                 onRawTextChange={setRawText}
                 onExtract={handleExtract}
                 onClearTray={() => {
+                  if (isExtracting) return;
                   setImages([]);
                   setRawText('');
                   setError(null);

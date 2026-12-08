@@ -240,8 +240,8 @@ function triggerHaptic() {
 
 export async function compressImageToDataUrl(
   file: File,
-  maxDimension = 1200,
-  quality = 0.8
+  maxDimension = 1024,
+  quality = 0.76
 ): Promise<{ data: string; mimeType: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

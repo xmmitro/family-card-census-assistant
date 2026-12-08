@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
+import { createServer } from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
@@ -168,19 +169,222 @@ interface ExtractRequestBody {
   docTypeHint?: 'auto' | 'nid' | 'birth_certificate';
 }
 
-// Cooldown timestamp to avoid repeatedly hammering gemini-4-hydrogen when its quota returns 429
+type ExtractionModelName = 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen';
+
+// Cooldown timestamps to avoid hammering a model returning 429 quota errors
+let flashLiteCooldownUntil = 0;
 let hydrogenCooldownUntil = 0;
 
+function strVal(v: unknown): string {
+  return typeof v === 'string' ? v : '';
+}
+
+function numOr(v: unknown, fallback: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function normalizeMember(m: Record<string, unknown>) {
+  return {
+    documentType: strVal(m.documentType) || 'OTHER',
+    nameEn: strVal(m.nameEn),
+    nameBn: strVal(m.nameBn),
+    idNumber: strVal(m.idNumber),
+    pinNumber: strVal(m.pinNumber),
+    dateOfBirth: strVal(m.dateOfBirth),
+    fatherNameBn: strVal(m.fatherNameBn),
+    fatherNameEn: strVal(m.fatherNameEn),
+    motherNameBn: strVal(m.motherNameBn),
+    motherNameEn: strVal(m.motherNameEn),
+    spouseNameBn: strVal(m.spouseNameBn),
+    suggestedRelationship: strVal(m.suggestedRelationship) || 'Other',
+    confidenceNote: strVal(m.confidenceNote),
+    sourceImageIndex: numOr(m.sourceImageIndex, 0),
+    cardRotation: numOr(m.cardRotation, 0),
+    fieldBoxes:
+      typeof m.fieldBoxes === 'object' && m.fieldBoxes !== null
+        ? m.fieldBoxes
+        : undefined,
+  };
+}
+
+function normalizeRotations(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((deg) => {
+    const n = Number(deg);
+    return n === 90 || n === 180 || n === 270 ? n : 0;
+  });
+}
+
+/**
+ * Incrementally parses `"imageRotations"` and each completed `{...}` object
+ * inside `"members": [ ... ]` as JSON chunks arrive from Gemini.
+ */
+class IncrementalExtractionParser {
+  private buffer = '';
+  private rotationsEmitted = false;
+  private imageRotations: number[] = [];
+  private emittedMemberCount = 0;
+
+  private inMembersArray = false;
+  private membersArrayDone = false;
+  private cursor = 0;
+  private inString = false;
+  private escapeNext = false;
+  private objStart = -1;
+  private braceDepth = 0;
+  private bracketDepth = 0;
+
+  constructor(
+    private readonly onRotations: (rotations: number[]) => void,
+    private readonly onMember: (member: ReturnType<typeof normalizeMember>) => void
+  ) {}
+
+  getRotations(): number[] {
+    return this.imageRotations;
+  }
+
+  getEmittedCount(): number {
+    return this.emittedMemberCount;
+  }
+
+  push(chunkText: string): void {
+    if (!chunkText) return;
+    this.buffer += chunkText;
+
+    if (!this.rotationsEmitted) {
+      const rotMatch = this.buffer.match(/"imageRotations"\s*:\s*(\[[^\]]*\])/);
+      if (rotMatch) {
+        try {
+          const parsedRot = JSON.parse(rotMatch[1]);
+          this.imageRotations = normalizeRotations(parsedRot);
+          this.rotationsEmitted = true;
+          this.onRotations(this.imageRotations);
+        } catch {
+          // Wait for complete array
+        }
+      }
+    }
+
+    if (!this.inMembersArray && !this.membersArrayDone) {
+      const membersKeyMatch = this.buffer.match(/"members"\s*:\s*\[/);
+      if (membersKeyMatch && membersKeyMatch.index !== undefined) {
+        this.inMembersArray = true;
+        this.cursor = membersKeyMatch.index + membersKeyMatch[0].length;
+        this.inString = false;
+        this.escapeNext = false;
+        this.objStart = -1;
+        this.braceDepth = 0;
+        this.bracketDepth = 0;
+      }
+    }
+
+    if (!this.inMembersArray || this.membersArrayDone) return;
+
+    for (let i = this.cursor; i < this.buffer.length; i++) {
+      const ch = this.buffer[i];
+
+      if (this.inString) {
+        if (this.escapeNext) {
+          this.escapeNext = false;
+        } else if (ch === '\\') {
+          this.escapeNext = true;
+        } else if (ch === '"') {
+          this.inString = false;
+        }
+        continue;
+      }
+
+      if (ch === '"') {
+        this.inString = true;
+        continue;
+      }
+
+      if (this.braceDepth === 0) {
+        if (ch === '{') {
+          this.objStart = i;
+          this.braceDepth = 1;
+        } else if (ch === '[') {
+          this.bracketDepth++;
+        } else if (ch === ']') {
+          if (this.bracketDepth === 0) {
+            this.membersArrayDone = true;
+            this.cursor = i + 1;
+            return;
+          }
+          this.bracketDepth--;
+        }
+      } else {
+        if (ch === '{') {
+          this.braceDepth++;
+        } else if (ch === '}') {
+          this.braceDepth--;
+          if (this.braceDepth === 0 && this.objStart >= 0) {
+            const objSlice = this.buffer.slice(this.objStart, i + 1);
+            this.objStart = -1;
+            try {
+              const parsed = JSON.parse(objSlice);
+              if (typeof parsed === 'object' && parsed !== null) {
+                this.emittedMemberCount++;
+                this.onMember(normalizeMember(parsed as Record<string, unknown>));
+              }
+            } catch {
+              // Skip malformed object slice; final pass will recover if valid
+            }
+          }
+        }
+      }
+    }
+
+    this.cursor = this.buffer.length;
+  }
+
+  finalize(): void {
+    const clean = this.buffer
+      .trim()
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    if (!clean) return;
+    try {
+      const parsed = JSON.parse(clean) as {
+        imageRotations?: unknown[];
+        members?: unknown[];
+      };
+      if (!this.rotationsEmitted && Array.isArray(parsed?.imageRotations)) {
+        this.imageRotations = normalizeRotations(parsed.imageRotations);
+        this.rotationsEmitted = true;
+        this.onRotations(this.imageRotations);
+      }
+      if (Array.isArray(parsed?.members)) {
+        const remaining = parsed.members.slice(this.emittedMemberCount);
+        for (const raw of remaining) {
+          if (typeof raw === 'object' && raw !== null) {
+            this.emittedMemberCount++;
+            this.onMember(normalizeMember(raw as Record<string, unknown>));
+          }
+        }
+      }
+    } catch {
+      // Partial buffer already emitted completed members
+    }
+  }
+}
+
 async function callExtractionModel(
-  model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite',
+  model: ExtractionModelName,
   parts: Array<{ inlineData?: { data: string; mimeType: string }; text?: string }>,
   timeoutMs: number,
-  fastMode = false
+  fastMode = false,
+  onChunkText?: (chunk: string) => void
 ): Promise<{ text: string }> {
   const controller = new AbortController();
   const effectiveTimeout = Math.max(8000, timeoutMs);
   const timer = setTimeout(() => {
-    controller.abort(new DOMException(`Model timed out after ${effectiveTimeout}ms`, 'TimeoutError'));
+    controller.abort(
+      new DOMException(`Model timed out after ${effectiveTimeout}ms`, 'TimeoutError')
+    );
   }, effectiveTimeout);
 
   try {
@@ -210,6 +414,7 @@ async function callExtractionModel(
       }
       if (chunk.text) {
         fullText += chunk.text;
+        onChunkText?.(chunk.text);
       }
     }
 
@@ -258,23 +463,121 @@ function safeApiHttpStatus(status: number): number {
   return status;
 }
 
-async function generateWithRetry(
-  parts: Array<{ inlineData?: { data: string; mimeType: string }; text?: string }>
-): Promise<{ text: string }> {
+function buildActiveModels(): ExtractionModelName[] {
   const now = Date.now();
-  const models: Array<'gemini-4-hydrogen' | 'gemini-3.1-flash-lite'> =
-    now < hydrogenCooldownUntil
-      ? ['gemini-3.1-flash-lite']
-      : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+  const ordered: ExtractionModelName[] = [];
+  if (now >= flashLiteCooldownUntil) ordered.push('gemini-3.1-flash-lite');
+  if (now >= hydrogenCooldownUntil) ordered.push('gemini-4-hydrogen');
+  if (ordered.length === 0) {
+    return ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+  }
+  return ordered;
+}
 
-  // Stay under typical 60s reverse-proxy timeout so we always return JSON
-  const totalBudgetMs = 54_000;
+function formatExtractionError(err: unknown): {
+  status: number;
+  httpStatus: number;
+  message: string;
+} {
+  const status = getHttpStatus(err) || 500;
+  const attemptLog =
+    err instanceof Error && 'attemptLog' in err
+      ? (err as Error & { attemptLog?: string[] }).attemptLog
+      : undefined;
+  const attemptSuffix =
+    attemptLog && attemptLog.length > 0 ? ` (${attemptLog.join(', ')})` : '';
+  const hadQuota429 = Boolean(
+    attemptLog?.some((entry) => entry.includes(':429'))
+  );
+
+  if (status === 429) {
+    return {
+      status: 429,
+      httpStatus: 429,
+      message:
+        'Free-tier API quota reached. Wait a moment and tap Retry Unfinished, batch 3–4 cards in one photo, or attach a billing-enabled Gemini API key in Settings > Secrets.',
+    };
+  }
+  if (status === 503) {
+    return {
+      status: 503,
+      httpStatus: 500,
+      message: hadQuota429
+        ? `Primary free-tier quota is exhausted (429) and the fallback model is temporarily busy (503)${attemptSuffix}. Wait a moment and tap Retry Unfinished.`
+        : `Gemini AI is temporarily experiencing high demand${attemptSuffix}. Wait a few seconds and tap Retry Unfinished.`,
+    };
+  }
+  if (status === 504) {
+    return {
+      status: 504,
+      httpStatus: 500,
+      message: hadQuota429
+        ? `API quota is exhausted (429) and the fallback model timed out${attemptSuffix}. Wait a moment and tap Retry Unfinished.`
+        : `Extraction timed out due to slow network or model response${attemptSuffix}. Tap Retry Unfinished to try again.`,
+    };
+  }
+  const message =
+    err instanceof Error ? err.message : 'Failed to extract document fields.';
+  return { status, httpStatus: safeApiHttpStatus(status), message };
+}
+
+function buildPromptParts(body: ExtractRequestBody) {
+  const { images = [], rawText = '', docTypeHint = 'auto' } = body;
+  const parts: Array<{
+    inlineData?: { data: string; mimeType: string };
+    text?: string;
+  }> = [];
+
+  for (const img of images.slice(0, 8)) {
+    if (img?.data && img?.mimeType) {
+      const base64Clean = img.data.includes(',')
+        ? img.data.split(',')[1]
+        : img.data;
+      parts.push({
+        inlineData: {
+          mimeType: img.mimeType,
+          data: base64Clean,
+        },
+      });
+    }
+  }
+
+  const hintText =
+    docTypeHint === 'nid'
+      ? 'Document hint: Bangladesh National IDs (NID / Smart Cards).'
+      : docTypeHint === 'birth_certificate'
+        ? 'Document hint: Bangladesh Birth Registration Certificates (জন্ম নিবন্ধন সনদ).'
+        : 'Document hint: Auto-detect Bangladesh NIDs or Birth Certificates.';
+
+  const promptSegments = [
+    hintText,
+    'Detect every distinct person across the provided images/text and return them in the "members" array.',
+  ];
+  if (rawText.trim()) {
+    promptSegments.push(`Pasted text / barcode content:\n${rawText.trim()}`);
+  }
+
+  parts.push({ text: promptSegments.join('\n\n') });
+  return parts;
+}
+
+async function generateWithRetry(
+  parts: Array<{ inlineData?: { data: string; mimeType: string }; text?: string }>,
+  streamCallbacks?: {
+    onRotations: (rotations: number[]) => void;
+    onMember: (member: ReturnType<typeof normalizeMember>) => void;
+  }
+): Promise<{ text: string; parser?: IncrementalExtractionParser }> {
+  const models = buildActiveModels();
+
+  // Stay under typical 60s reverse-proxy timeout so we always return cleanly
+  const totalBudgetMs = 48_000;
   const startedAt = Date.now();
   const attemptLog: string[] = [];
   let lastError: unknown;
 
   for (const model of models) {
-    const maxAttempts = model === 'gemini-3.1-flash-lite' ? 3 : 1;
+    const maxAttempts = model === 'gemini-3.1-flash-lite' ? 2 : 1;
     let fastMode = false;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -285,28 +588,51 @@ async function generateWithRetry(
       }
 
       const attemptTimeout =
-        model === 'gemini-4-hydrogen'
-          ? Math.min(22_000, remaining)
-          : Math.min(fastMode ? 24_000 : 28_000, remaining);
+        model === 'gemini-3.1-flash-lite'
+          ? Math.min(fastMode ? 18_000 : 20_000, remaining)
+          : Math.min(22_000, remaining);
 
       const attemptStart = Date.now();
+      const parser = streamCallbacks
+        ? new IncrementalExtractionParser(
+            streamCallbacks.onRotations,
+            streamCallbacks.onMember
+          )
+        : undefined;
+
       try {
-        return await callExtractionModel(
+        const res = await callExtractionModel(
           model,
           parts,
           attemptTimeout,
-          fastMode
+          fastMode,
+          parser ? (chunk) => parser.push(chunk) : undefined
         );
+        parser?.finalize();
+        return { text: res.text, parser };
       } catch (err: unknown) {
         lastError = err;
         const status = getHttpStatus(err);
-        const tookSec = Math.max(1, Math.round((Date.now() - attemptStart) / 1000));
+        const tookSec = Math.max(
+          1,
+          Math.round((Date.now() - attemptStart) / 1000)
+        );
         attemptLog.push(
           `${model}${fastMode ? '-fast' : ''}:${status || 'ERR'}/${tookSec}s`
         );
 
+        // If partial members were already streamed out, do not silently switch models and duplicate them
+        if (parser && parser.getEmittedCount() > 0) {
+          if (err instanceof Error) {
+            (err as Error & { attemptLog?: string[] }).attemptLog = attemptLog;
+          }
+          throw err;
+        }
+
         if (status === 429) {
-          if (model === 'gemini-4-hydrogen') {
+          if (model === 'gemini-3.1-flash-lite') {
+            flashLiteCooldownUntil = Date.now() + 60_000;
+          } else if (model === 'gemini-4-hydrogen') {
             hydrogenCooldownUntil = Date.now() + 90_000;
           }
           break;
@@ -320,11 +646,10 @@ async function generateWithRetry(
             leftAfterErr >= 10_000
           ) {
             if (status === 504) {
-              // Switch to schema-free lightweight prompt on retry
               fastMode = true;
             } else {
               await new Promise((resolve) =>
-                setTimeout(resolve, 600 * (attempt + 1))
+                setTimeout(resolve, 450 * (attempt + 1))
               );
             }
             continue;
@@ -346,10 +671,78 @@ async function generateWithRetry(
 
 async function startServer() {
   const app = express();
+  const httpServer = createServer(app);
   app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
+  });
+
+  app.post('/api/extract/stream', async (req: Request, res: Response) => {
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(500).json({
+        error: 'GEMINI_API_KEY is not configured on the server.',
+      });
+    }
+
+    const body = (req.body ?? {}) as ExtractRequestBody;
+    const { images = [], rawText = '' } = body;
+    if (images.length === 0 && !rawText.trim()) {
+      return res.status(400).json({
+        error:
+          'Please capture or upload at least one document photo, or paste card text.',
+      });
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const writeEvent = (event: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(`${JSON.stringify(event)}\n`);
+      }
+    };
+
+    let emittedCount = 0;
+    let latestRotations: number[] = [];
+
+    try {
+      const parts = buildPromptParts(body);
+      const { parser } = await generateWithRetry(parts, {
+        onRotations: (rotations) => {
+          latestRotations = rotations;
+          writeEvent({ type: 'rotations', imageRotations: rotations });
+        },
+        onMember: (member) => {
+          emittedCount++;
+          writeEvent({ type: 'member', member });
+        },
+      });
+
+      writeEvent({
+        type: 'done',
+        imageRotations: parser?.getRotations() ?? latestRotations,
+        memberCount: emittedCount,
+      });
+      res.end();
+    } catch (err: unknown) {
+      const { status, message } = formatExtractionError(err);
+      if (status === 429 || status === 503 || status === 504) {
+        console.warn('Stream extraction deferred by upstream API:', status);
+      } else {
+        console.error('Stream extraction error:', err);
+      }
+      writeEvent({
+        type: 'error',
+        status,
+        error: message,
+        partialCount: emittedCount,
+      });
+      res.end();
+    }
   });
 
   app.post('/api/extract', async (req: Request, res: Response) => {
@@ -360,51 +753,17 @@ async function startServer() {
         });
       }
 
-      const { images = [], rawText = '', docTypeHint = 'auto' } =
-        (req.body ?? {}) as ExtractRequestBody;
+      const body = (req.body ?? {}) as ExtractRequestBody;
+      const { images = [], rawText = '' } = body;
 
       if (images.length === 0 && !rawText.trim()) {
         return res.status(400).json({
-          error: 'Please capture or upload at least one document photo, or paste card text.',
+          error:
+            'Please capture or upload at least one document photo, or paste card text.',
         });
       }
 
-      const parts: Array<{
-        inlineData?: { data: string; mimeType: string };
-        text?: string;
-      }> = [];
-
-      for (const img of images.slice(0, 8)) {
-        if (img?.data && img?.mimeType) {
-          const base64Clean = img.data.includes(',')
-            ? img.data.split(',')[1]
-            : img.data;
-          parts.push({
-            inlineData: {
-              mimeType: img.mimeType,
-              data: base64Clean,
-            },
-          });
-        }
-      }
-
-      const hintText =
-        docTypeHint === 'nid'
-          ? 'Document hint: Bangladesh National IDs (NID / Smart Cards).'
-          : docTypeHint === 'birth_certificate'
-            ? 'Document hint: Bangladesh Birth Registration Certificates (জন্ম নিবন্ধন সনদ).'
-            : 'Document hint: Auto-detect Bangladesh NIDs or Birth Certificates.';
-
-      const promptSegments = [
-        hintText,
-        'Detect every distinct person across the provided images/text and return them in the "members" array.',
-      ];
-      if (rawText.trim()) {
-        promptSegments.push(`Pasted text / barcode content:\n${rawText.trim()}`);
-      }
-
-      parts.push({ text: promptSegments.join('\n\n') });
-
+      const parts = buildPromptParts(body);
       const response = await generateWithRetry(parts);
       const rawTextOut = (response.text ?? '{"imageRotations":[],"members":[]}')
         .trim()
@@ -417,88 +776,25 @@ async function startServer() {
         members?: unknown[];
       };
       const rawMembers = Array.isArray(parsed?.members) ? parsed.members : [];
-      const str = (v: unknown) => (typeof v === 'string' ? v : '');
-      const numOr = (v: unknown, fallback: number) => {
-        const n = Number(v);
-        return Number.isFinite(n) ? n : fallback;
-      };
       const members = rawMembers
         .filter((m): m is Record<string, unknown> => typeof m === 'object' && m !== null)
-        .map((m) => ({
-          documentType: str(m.documentType) || 'OTHER',
-          nameEn: str(m.nameEn),
-          nameBn: str(m.nameBn),
-          idNumber: str(m.idNumber),
-          pinNumber: str(m.pinNumber),
-          dateOfBirth: str(m.dateOfBirth),
-          fatherNameBn: str(m.fatherNameBn),
-          fatherNameEn: str(m.fatherNameEn),
-          motherNameBn: str(m.motherNameBn),
-          motherNameEn: str(m.motherNameEn),
-          spouseNameBn: str(m.spouseNameBn),
-          suggestedRelationship: str(m.suggestedRelationship) || 'Other',
-          confidenceNote: str(m.confidenceNote),
-          sourceImageIndex: numOr(m.sourceImageIndex, 0),
-          cardRotation: numOr(m.cardRotation, 0),
-          fieldBoxes:
-            typeof m.fieldBoxes === 'object' && m.fieldBoxes !== null
-              ? m.fieldBoxes
-              : undefined,
-        }));
-      const imageRotations = Array.isArray(parsed?.imageRotations)
-        ? parsed.imageRotations.map((deg) => {
-            const n = Number(deg);
-            return n === 90 || n === 180 || n === 270 ? n : 0;
-          })
-        : [];
+        .map((m) => normalizeMember(m));
+      const imageRotations = normalizeRotations(parsed?.imageRotations);
 
       return res.json({ members, imageRotations });
     } catch (err: unknown) {
-      const status = getHttpStatus(err) || 500;
-      const attemptLog =
-        err instanceof Error && 'attemptLog' in err
-          ? (err as Error & { attemptLog?: string[] }).attemptLog
-          : undefined;
-      const attemptSuffix =
-        attemptLog && attemptLog.length > 0 ? ` (${attemptLog.join(', ')})` : '';
-      const hadQuota429 = Boolean(
-        attemptLog?.some((entry) => entry.includes(':429'))
-      );
-
+      const { status, httpStatus, message } = formatExtractionError(err);
       if (status === 429 || status === 503 || status === 504) {
-        console.warn('Extraction deferred by upstream API:', status, attemptSuffix);
+        console.warn('Extraction deferred by upstream API:', status);
       } else {
         console.error('Extraction error:', err);
       }
-
-      if (status === 429) {
-        return res.status(429).json({
-          error:
-            'Free-tier API quota reached. Wait for quota reset, batch 3–4 cards in one photo, or select a billing-enabled Gemini API key in Settings > Secrets.',
-        });
-      }
-      if (status === 503) {
-        return res.status(500).json({
-          error: hadQuota429
-            ? `Primary free-tier quota is exhausted (429) and the fallback model is temporarily busy (503)${attemptSuffix}. Wait a moment and try again, or attach a billing-enabled Gemini API key in Settings > Secrets.`
-            : `Gemini AI is temporarily experiencing high demand${attemptSuffix}. Please wait a few seconds and tap Scan again.`,
-        });
-      }
-      if (status === 504) {
-        return res.status(500).json({
-          error: hadQuota429
-            ? `Primary free-tier quota is exhausted (429) and the fallback model timed out${attemptSuffix}. Wait a moment and try again, scan 1 card per photo, or attach a billing-enabled Gemini API key in Settings > Secrets.`
-            : `Extraction timed out due to slow network or model response${attemptSuffix}. Please try scanning again.`,
-        });
-      }
-      const message =
-        err instanceof Error ? err.message : 'Failed to extract document fields.';
-      return res.status(safeApiHttpStatus(status)).json({ error: message });
+      return res.status(httpStatus).json({ error: message });
     }
   });
 
-  app.all('/api/extract', (_req: Request, res: Response) => {
-    res.status(405).json({ error: 'Method not allowed. Use POST /api/extract.' });
+  app.all(['/api/extract', '/api/extract/stream'], (_req: Request, res: Response) => {
+    res.status(405).json({ error: 'Method not allowed. Use POST.' });
   });
 
   app.use('/api', (_req: Request, res: Response) => {
@@ -522,7 +818,14 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr:
+          process.env.DISABLE_HMR === 'true'
+            ? false
+            : { server: httpServer },
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -534,7 +837,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`FamilyCard Scan & Copy server running on http://0.0.0.0:${PORT}`);
   });
 }
