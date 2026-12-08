@@ -82,6 +82,10 @@ export const COPY_TEXT = {
     exportCsv: 'Download CSV',
     clearList: 'Clear All',
     loadIntoDeck: 'Open Copy Deck',
+    openFamilyDeck: 'Open Family in Deck',
+    copyFamilyTsv: 'Family TSV',
+    unnamedFamily: 'Saved Family',
+    holdingPrefix: 'Holding',
     emptyList:
       'No saved household records yet. Scan a family and tap Save to build your census batch.',
   },
@@ -166,6 +170,10 @@ export const COPY_TEXT = {
     exportCsv: 'CSV ডাউনলোড',
     clearList: 'সব মুছুন',
     loadIntoDeck: 'কপি ডেকে খুলুন',
+    openFamilyDeck: 'পুরো পরিবার খুলুন',
+    copyFamilyTsv: 'পরিবারের TSV',
+    unnamedFamily: 'সংরক্ষিত পরিবার',
+    holdingPrefix: 'হোল্ডিং',
     emptyList:
       'এখনো কোনো সদস্য সেভ করা হয়নি। পরিবারের কার্ড স্ক্যান করে সেভ করুন।',
   },

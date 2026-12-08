@@ -3,11 +3,13 @@ import {
   Check,
   Copy,
   Download,
+  FileSpreadsheet,
   FolderOpen,
   Search,
   Trash2,
+  Users,
 } from 'lucide-react';
-import { CensusRecord, UiLanguage } from '../types';
+import { CensusRecord, RelationshipType, UiLanguage } from '../types';
 import { getText } from '../i18n';
 import {
   buildTsvRow,
@@ -20,41 +22,128 @@ interface HouseholdListProps {
   lang: UiLanguage;
   records: CensusRecord[];
   onLoadRecord: (record: CensusRecord) => void;
+  onLoadFamily: (records: CensusRecord[]) => void;
   onDeleteRecord: (id: string) => void;
+  onDeleteFamily: (ids: string[]) => void;
   onClearAll: () => void;
   onGoToScan: () => void;
+}
+
+interface HouseholdGroup {
+  key: string;
+  householdCode: string;
+  members: CensusRecord[];
+  latestSavedAt: string;
+}
+
+const RELATIONSHIP_ORDER: Record<RelationshipType, number> = {
+  Head: 0,
+  Spouse: 1,
+  Child: 2,
+  Parent: 3,
+  Sibling: 4,
+  Other: 5,
+};
+
+function groupRecordsByHousehold(records: CensusRecord[]): HouseholdGroup[] {
+  const map = new Map<string, HouseholdGroup>();
+
+  for (const rec of records) {
+    const code = (rec.householdCode ?? '').trim();
+    const key = code
+      ? `hh:${code.toLowerCase()}`
+      : rec.familyGroupId
+        ? `fg:${rec.familyGroupId}`
+        : `ts:${rec.savedAt}`;
+
+    const existing = map.get(key);
+    if (existing) {
+      existing.members.push(rec);
+      if (!existing.householdCode && code) {
+        existing.householdCode = code;
+      }
+      if (rec.savedAt > existing.latestSavedAt) {
+        existing.latestSavedAt = rec.savedAt;
+      }
+    } else {
+      map.set(key, {
+        key,
+        householdCode: code,
+        members: [rec],
+        latestSavedAt: rec.savedAt,
+      });
+    }
+  }
+
+  const groups = Array.from(map.values());
+  for (const group of groups) {
+    group.members.sort((a, b) => {
+      const rankA = RELATIONSHIP_ORDER[a.relationship] ?? 99;
+      const rankB = RELATIONSHIP_ORDER[b.relationship] ?? 99;
+      if (rankA !== rankB) return rankA - rankB;
+      return a.savedAt.localeCompare(b.savedAt);
+    });
+  }
+
+  groups.sort((a, b) => b.latestSavedAt.localeCompare(a.latestSavedAt));
+  return groups;
+}
+
+function formatSavedTime(iso: string, lang: UiLanguage): string {
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
 }
 
 export const HouseholdList: React.FC<HouseholdListProps> = ({
   lang,
   records,
   onLoadRecord,
+  onLoadFamily,
   onDeleteRecord,
+  onDeleteFamily,
   onClearAll,
   onGoToScan,
 }) => {
   const t = getText(lang);
   const [query, setQuery] = useState('');
   const [copiedRowId, setCopiedRowId] = useState<string | null>(null);
+  const [copiedGroupKey, setCopiedGroupKey] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmDeleteGroupKey, setConfirmDeleteGroupKey] = useState<string | null>(
+    null
+  );
 
-  const filtered = useMemo(() => {
+  const allGroups = useMemo(() => groupRecordsByHousehold(records), [records]);
+
+  const filteredGroups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return records;
-    return records.filter((r) =>
-      [
-        r.nameEn,
-        r.nameBn,
-        r.idNumber,
-        r.pinNumber,
-        r.householdCode,
-        r.mobile,
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(q)
+    if (!q) return allGroups;
+    return allGroups.filter((group) =>
+      group.members.some((r) =>
+        [
+          r.nameEn,
+          r.nameBn,
+          r.idNumber,
+          r.pinNumber,
+          r.householdCode,
+          r.mobile,
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(q)
+      )
     );
-  }, [records, query]);
+  }, [allGroups, query]);
 
   const handleCopyRow = async (record: CensusRecord) => {
     const tsv = buildTsvRow(record, {
@@ -69,6 +158,23 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
     }
   };
 
+  const handleCopyGroupTsv = async (group: HouseholdGroup) => {
+    const tsv = group.members
+      .map((record) =>
+        buildTsvRow(record, {
+          householdCode: record.householdCode,
+          relationship: record.relationship,
+          mobile: record.mobile,
+        })
+      )
+      .join('\n');
+    const ok = await copyToClipboard(tsv);
+    if (ok) {
+      setCopiedGroupKey(group.key);
+      setTimeout(() => setCopiedGroupKey(null), 1500);
+    }
+  };
+
   return (
     <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-5">
       {/* Header & Controls */}
@@ -76,7 +182,9 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
         <div>
           <h2 className="text-lg font-semibold text-slate-900">{t.listTitle}</h2>
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-            {records.length} {lang === 'bn' ? 'জন সদস্য সংরক্ষিত' : 'members saved locally'}
+            {lang === 'bn'
+              ? `${allGroups.length}টি পরিবার · মোট ${records.length} জন সদস্য সংরক্ষিত`
+              : `${allGroups.length} ${allGroups.length === 1 ? 'household' : 'households'} · ${records.length} ${records.length === 1 ? 'member' : 'members'} saved locally`}
           </p>
         </div>
 
@@ -141,7 +249,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
         </div>
       )}
 
-      {/* List */}
+      {/* Household Groups */}
       {records.length === 0 ? (
         <div className="py-12 px-4 text-center flex flex-col items-center gap-4">
           <p className="text-sm text-slate-600 max-w-md">{t.emptyList}</p>
@@ -153,93 +261,240 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
             {t.newScan}
           </button>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : filteredGroups.length === 0 ? (
         <div className="py-10 text-center text-sm text-slate-500">
           {lang === 'bn' ? 'কোনো মিল পাওয়া যায়নি।' : 'No matching records found.'}
         </div>
       ) : (
-        <div className="flex flex-col divide-y divide-slate-200">
-          {filtered.map((rec) => {
-            const dob = formatDobVariants(rec.dateOfBirth)?.slash ?? rec.dateOfBirth;
-            const docLabel = t.docBadges[rec.documentType] ?? t.docBadges.OTHER;
-            const isCopied = copiedRowId === rec.id;
+        <div className="flex flex-col gap-4">
+          {filteredGroups.map((group) => {
+            const leadMember = group.members[0];
+            const leadName =
+              leadMember?.nameEn || leadMember?.nameBn || t.unnamedFamily;
+            const groupTitle = group.householdCode
+              ? `${t.holdingPrefix} ${group.householdCode}`
+              : group.members.length > 1
+                ? `${t.unnamedFamily} · ${leadName}`
+                : leadName;
+            const isGroupTsvCopied = copiedGroupKey === group.key;
+            const isConfirmingDelete = confirmDeleteGroupKey === group.key;
+            const savedStamp = formatSavedTime(group.latestSavedAt, lang);
 
             return (
-              <div
-                key={rec.id}
-                className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              <article
+                key={group.key}
+                className="rounded-2xl border border-slate-200 bg-slate-50/50 overflow-hidden"
               >
-                <div className="min-w-0 flex-1">
-                  <div className="text-base font-semibold text-slate-900 truncate">
-                    {rec.nameEn || rec.nameBn || 'Unnamed Record'}
-                    {rec.nameEn && rec.nameBn ? (
-                      <span className="font-normal text-slate-600 ml-2">
-                        ({rec.nameBn})
+                {/* Household Header */}
+                <div className="px-4 py-3.5 bg-white border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                      <Users className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span className="truncate">{groupTitle}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1 tabular-nums">
+                      <span className="font-medium text-emerald-800">
+                        {group.members.length}{' '}
+                        {lang === 'bn'
+                          ? 'জন সদস্য'
+                          : group.members.length === 1
+                            ? 'member'
+                            : 'members'}
                       </span>
-                    ) : null}
+                      {group.householdCode && leadName && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate max-w-[220px]">
+                            {leadName}
+                          </span>
+                        </>
+                      )}
+                      {savedStamp && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{savedStamp}</span>
+                        </>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1 tabular-nums">
-                    <span className="font-medium text-emerald-800">{docLabel}</span>
-                    {rec.idNumber && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono text-slate-700">{rec.idNumber}</span>
-                      </>
-                    )}
-                    {dob && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono">{dob}</span>
-                      </>
-                    )}
-                    {rec.householdCode && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>Holding {rec.householdCode}</span>
-                      </>
-                    )}
-                    {rec.relationship && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{rec.relationship}</span>
-                      </>
-                    )}
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onLoadRecord(rec)}
-                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <FolderOpen className="w-4 h-4" />
-                    <span>{t.loadIntoDeck}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onLoadFamily(group.members)}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <FolderOpen className="w-4 h-4" />
+                      <span>
+                        {group.members.length > 1
+                          ? `${t.openFamilyDeck} (${group.members.length})`
+                          : t.loadIntoDeck}
+                      </span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handleCopyRow(rec)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    {isCopied ? (
-                      <Check className="w-4 h-4 text-emerald-700" />
+                    {group.members.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyGroupTsv(group)}
+                        className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      >
+                        {isGroupTsvCopied ? (
+                          <Check className="w-4 h-4 text-emerald-700" />
+                        ) : (
+                          <FileSpreadsheet className="w-4 h-4" />
+                        )}
+                        <span>
+                          {isGroupTsvCopied ? t.copiedLabel : t.copyFamilyTsv}
+                        </span>
+                      </button>
+                    )}
+
+                    {isConfirmingDelete ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteFamily(group.members.map((m) => m.id));
+                            setConfirmDeleteGroupKey(null);
+                          }}
+                          className="min-h-[44px] px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                        >
+                          {lang === 'bn' ? 'মুছুন' : 'Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteGroupKey(null)}
+                          className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-medium whitespace-nowrap cursor-pointer"
+                        >
+                          {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                        </button>
+                      </div>
                     ) : (
-                      <Copy className="w-4 h-4" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (group.members.length === 1) {
+                            onDeleteRecord(group.members[0].id);
+                          } else {
+                            setConfirmDeleteGroupKey(group.key);
+                          }
+                        }}
+                        aria-label={
+                          lang === 'bn' ? 'পরিবার মুছুন' : 'Delete household'
+                        }
+                        className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white hover:border-rose-300 hover:bg-rose-50 text-slate-500 hover:text-rose-700 flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     )}
-                    <span>{isCopied ? t.copiedLabel : 'TSV'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onDeleteRecord(rec.id)}
-                    aria-label="Delete record"
-                    className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-slate-500 hover:text-rose-700 flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  </div>
                 </div>
-              </div>
+
+                {/* Member Rows */}
+                <div className="divide-y divide-slate-200 px-4">
+                  {group.members.map((rec, idx) => {
+                    const dob =
+                      formatDobVariants(rec.dateOfBirth)?.slash ??
+                      rec.dateOfBirth;
+                    const docLabel =
+                      t.docBadges[rec.documentType] ?? t.docBadges.OTHER;
+                    const isCopied = copiedRowId === rec.id;
+
+                    return (
+                      <div
+                        key={rec.id}
+                        className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm sm:text-base font-medium text-slate-900 truncate">
+                            <span className="text-slate-400 font-mono text-xs mr-1.5 tabular-nums">
+                              {idx + 1}.
+                            </span>
+                            {rec.nameEn || rec.nameBn || 'Unnamed Record'}
+                            {rec.nameEn && rec.nameBn ? (
+                              <span className="font-normal text-slate-600 ml-2">
+                                ({rec.nameBn})
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1 tabular-nums">
+                            {rec.relationship && (
+                              <>
+                                <span className="font-medium text-slate-700">
+                                  {rec.relationship}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                              </>
+                            )}
+                            <span className="font-medium text-emerald-800">
+                              {docLabel}
+                            </span>
+                            {rec.idNumber && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono text-slate-700">
+                                  {rec.idNumber}
+                                </span>
+                              </>
+                            )}
+                            {dob && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono">{dob}</span>
+                              </>
+                            )}
+                            {rec.mobile && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono">{rec.mobile}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {group.members.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => onLoadRecord(rec)}
+                              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                            >
+                              <FolderOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {lang === 'bn' ? 'শুধু এই জন' : 'Open 1'}
+                              </span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleCopyRow(rec)}
+                            className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          >
+                            {isCopied ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-700" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isCopied ? t.copiedLabel : 'TSV'}</span>
+                          </button>
+
+                          {group.members.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteRecord(rec.id)}
+                              aria-label="Delete record"
+                              className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 bg-white hover:border-rose-300 hover:bg-rose-50 text-slate-500 hover:text-rose-700 flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </article>
             );
           })}
         </div>

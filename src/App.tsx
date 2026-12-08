@@ -59,6 +59,32 @@ function toDraft(
   };
 }
 
+function createFamilyGroupId(): string {
+  return `fam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function censusRecordToDraft(rec: CensusRecord): FamilyMemberDraft {
+  return {
+    documentType: rec.documentType,
+    nameEn: rec.nameEn,
+    nameBn: rec.nameBn,
+    idNumber: rec.idNumber,
+    pinNumber: rec.pinNumber,
+    dateOfBirth: rec.dateOfBirth,
+    fatherNameBn: rec.fatherNameBn,
+    fatherNameEn: rec.fatherNameEn,
+    motherNameBn: rec.motherNameBn,
+    motherNameEn: rec.motherNameEn,
+    spouseNameBn: rec.spouseNameBn,
+    confidenceNote: rec.confidenceNote,
+    localId: `loaded-${rec.id}-${Math.random().toString(36).slice(2, 5)}`,
+    relationship: rec.relationship || 'Head',
+    mobile: rec.mobile || '',
+    notes: rec.notes || '',
+    copiedKeys: {},
+  };
+}
+
 export default function App() {
   const [lang, setLang] = useState<UiLanguage>(() => {
     try {
@@ -78,6 +104,9 @@ export default function App() {
   const [members, setMembers] = useState<FamilyMemberDraft[]>([]);
   const [activeMemberId, setActiveMemberId] = useState<string | null>(null);
   const [householdCode, setHouseholdCode] = useState('');
+  const [familyGroupId, setFamilyGroupId] = useState<string>(() =>
+    createFamilyGroupId()
+  );
   const [isExtracting, setIsExtracting] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +151,7 @@ export default function App() {
     setMembers([]);
     setActiveMemberId(null);
     setHouseholdCode('');
+    setFamilyGroupId(createFamilyGroupId());
     setError(null);
     setActiveView('scan');
   };
@@ -264,6 +294,7 @@ export default function App() {
     if (!isAppend) {
       setMembers([]);
       setActiveMemberId(null);
+      setFamilyGroupId(createFamilyGroupId());
     }
 
     try {
@@ -505,7 +536,11 @@ export default function App() {
     });
   };
 
-  const draftToCensusRecord = (draft: FamilyMemberDraft): CensusRecord => ({
+  const draftToCensusRecord = (
+    draft: FamilyMemberDraft,
+    sharedSavedAt?: string,
+    sharedGroupId?: string
+  ): CensusRecord => ({
     documentType: draft.documentType,
     nameEn: draft.nameEn,
     nameBn: draft.nameBn,
@@ -519,8 +554,9 @@ export default function App() {
     spouseNameBn: draft.spouseNameBn,
     confidenceNote: draft.confidenceNote,
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    savedAt: new Date().toISOString(),
+    savedAt: sharedSavedAt ?? new Date().toISOString(),
     householdCode: householdCode.trim(),
+    familyGroupId: sharedGroupId ?? familyGroupId,
     relationship: draft.relationship,
     mobile: draft.mobile.trim(),
     notes: draft.notes.trim(),
@@ -533,38 +569,48 @@ export default function App() {
 
   const handleSaveWholeFamily = () => {
     if (members.length === 0) return;
-    const newRecords = members.map((m) => draftToCensusRecord(m));
+    const sharedSavedAt = new Date().toISOString();
+    const sharedGroupId = familyGroupId || createFamilyGroupId();
+    const newRecords = members.map((m) =>
+      draftToCensusRecord(m, sharedSavedAt, sharedGroupId)
+    );
     setRecords((prev) => [...newRecords, ...prev]);
   };
 
   const handleLoadRecord = (rec: CensusRecord) => {
-    const draft: FamilyMemberDraft = {
-      documentType: rec.documentType,
-      nameEn: rec.nameEn,
-      nameBn: rec.nameBn,
-      idNumber: rec.idNumber,
-      pinNumber: rec.pinNumber,
-      dateOfBirth: rec.dateOfBirth,
-      fatherNameBn: rec.fatherNameBn,
-      fatherNameEn: rec.fatherNameEn,
-      motherNameBn: rec.motherNameBn,
-      motherNameEn: rec.motherNameEn,
-      spouseNameBn: rec.spouseNameBn,
-      confidenceNote: rec.confidenceNote,
-      localId: `loaded-${rec.id}`,
-      relationship: rec.relationship || 'Head',
-      mobile: rec.mobile || '',
-      notes: rec.notes || '',
-      copiedKeys: {},
-    };
+    const draft = censusRecordToDraft(rec);
     setMembers([draft]);
     setActiveMemberId(draft.localId);
     setHouseholdCode(rec.householdCode || '');
+    setFamilyGroupId(rec.familyGroupId || createFamilyGroupId());
+    setError(null);
+    setActiveView('scan');
+  };
+
+  const handleLoadFamily = (familyRecords: CensusRecord[]) => {
+    if (familyRecords.length === 0) return;
+    const drafts = familyRecords.map((rec) => censusRecordToDraft(rec));
+    setMembers(drafts);
+    setActiveMemberId(drafts[0].localId);
+    setHouseholdCode(
+      familyRecords.find((r) => r.householdCode?.trim())?.householdCode?.trim() ||
+        ''
+    );
+    setFamilyGroupId(
+      familyRecords.find((r) => r.familyGroupId)?.familyGroupId ||
+        createFamilyGroupId()
+    );
+    setError(null);
     setActiveView('scan');
   };
 
   const handleDeleteRecord = (id: string) => {
     setRecords((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  const handleDeleteFamily = (ids: string[]) => {
+    const idSet = new Set(ids);
+    setRecords((prev) => prev.filter((r) => !idSet.has(r.id)));
   };
 
   const handleClearAllRecords = () => {
@@ -741,7 +787,9 @@ export default function App() {
             lang={lang}
             records={records}
             onLoadRecord={handleLoadRecord}
+            onLoadFamily={handleLoadFamily}
             onDeleteRecord={handleDeleteRecord}
+            onDeleteFamily={handleDeleteFamily}
             onClearAll={handleClearAllRecords}
             onGoToScan={() => setActiveView('scan')}
           />

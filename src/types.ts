@@ -48,6 +48,7 @@ export interface CensusRecord extends ExtractedPerson {
   id: string;
   savedAt: string;
   householdCode: string;
+  familyGroupId?: string;
   relationship: RelationshipType;
   mobile: string;
   notes: string;
