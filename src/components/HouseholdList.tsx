@@ -16,6 +16,7 @@ import {
   copyToClipboard,
   downloadCensusCsv,
   formatDobVariants,
+  toEnglishDigits,
 } from '../utils/formatters';
 
 interface HouseholdListProps {
@@ -126,19 +127,20 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
   const allGroups = useMemo(() => groupRecordsByHousehold(records), [records]);
 
   const filteredGroups = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = toEnglishDigits(query.trim()).toLowerCase();
     if (!q) return allGroups;
     return allGroups.filter((group) =>
       group.members.some((r) =>
-        [
-          r.nameEn,
-          r.nameBn,
-          r.idNumber,
-          r.pinNumber,
-          r.householdCode,
-          r.mobile,
-        ]
-          .join(' ')
+        toEnglishDigits(
+          [
+            r.nameEn,
+            r.nameBn,
+            r.idNumber,
+            r.pinNumber,
+            r.householdCode,
+            r.mobile,
+          ].join(' ')
+        )
           .toLowerCase()
           .includes(q)
       )

@@ -37,7 +37,10 @@ interface CapturePanelProps {
   onRemoveImage: (id: string) => void;
   onRotateImage: (id: string) => void;
   onRawTextChange: (text: string) => void;
-  onExtract: (mode: 'replace' | 'append' | 'retry') => void;
+  onExtract: (
+    mode: 'replace' | 'append' | 'retry',
+    source: 'photos' | 'text'
+  ) => void;
   onClearTray: () => void;
   hasActiveMembers: boolean;
   isExtracting: boolean;
@@ -319,8 +322,8 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               <button
                 type="button"
                 onClick={captureLiveFrame}
-                disabled={images.length >= MAX_IMAGES}
-                className="min-h-[44px] px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 text-white transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                disabled={images.length >= MAX_IMAGES || isExtracting}
+                className="min-h-[44px] px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:cursor-not-allowed text-white transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
                 <span>{t.captureFrame}</span>
@@ -532,7 +535,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           <>
             <button
               type="button"
-              onClick={() => onExtract('retry')}
+              onClick={() => onExtract('retry', 'photos')}
               disabled={!canExtract}
               className="flex-1 min-h-[50px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
             >
@@ -544,7 +547,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
 
             <button
               type="button"
-              onClick={() => onExtract('replace')}
+              onClick={() => onExtract('replace', 'photos')}
               disabled={!canExtract}
               className="min-h-[50px] px-4 py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:bg-slate-100 disabled:text-slate-400 text-slate-800 text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
             >
@@ -556,7 +559,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           <>
             <button
               type="button"
-              onClick={() => onExtract('replace')}
+              onClick={() => onExtract('replace', inputMode)}
               disabled={!canExtract}
               className="flex-1 min-h-[50px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
             >
@@ -580,7 +583,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
             {hasActiveMembers && (
               <button
                 type="button"
-                onClick={() => onExtract('append')}
+                onClick={() => onExtract('append', inputMode)}
                 disabled={!canExtract}
                 className="min-h-[50px] px-4 py-3 rounded-xl border border-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 text-emerald-900 text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
               >

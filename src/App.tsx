@@ -205,6 +205,7 @@ export default function App() {
 
   const callExtractStreamApi = async (
     targetImages: ImageSlot[],
+    textPayload: string,
     handlers: {
       onRotations?: (rotations: number[]) => void;
       onMember?: (member: ExtractedPerson) => void;
@@ -220,7 +221,7 @@ export default function App() {
           data: img.data,
           mimeType: img.mimeType,
         })),
-        rawText,
+        rawText: textPayload,
         docTypeHint,
       }),
     });
@@ -231,7 +232,7 @@ export default function App() {
       if (attempt === 0) {
         const ready = await waitForApiReady(20000);
         if (ready) {
-          return callExtractStreamApi(targetImages, handlers, 1);
+          return callExtractStreamApi(targetImages, textPayload, handlers, 1);
         }
       }
       const titleMatch = htmlText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
@@ -357,7 +358,10 @@ export default function App() {
     return !hasIdentity && Boolean(p.pinNumber?.trim());
   };
 
-  const handleExtract = async (mode: 'replace' | 'append' | 'retry') => {
+  const handleExtract = async (
+    mode: 'replace' | 'append' | 'retry',
+    source: 'photos' | 'text' = 'photos'
+  ) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setError(
         lang === 'bn'
@@ -373,7 +377,8 @@ export default function App() {
 
     const isAppend =
       (mode === 'append' || mode === 'retry') && members.length > 0;
-    let runningDrafts: FamilyMemberDraft[] = isAppend ? [...members] : [];
+    let currentKnownCount = isAppend ? members.length : 0;
+    let addedInThisRun = 0;
     let firstSelectedId: string | null = isAppend ? activeMemberId : null;
 
     if (!isAppend) {
@@ -390,38 +395,42 @@ export default function App() {
         ...person,
         sourceImageIndex: 0,
       };
-      const prevCount = runningDrafts.length;
 
-      if (isBackSideOnly(normalizedPerson) && runningDrafts.length > 0) {
-        let targetIdx = -1;
-        for (let k = runningDrafts.length - 1; k >= 0; k--) {
-          if (!runningDrafts[k].pinNumber.trim()) {
-            targetIdx = k;
-            break;
+      if (isBackSideOnly(normalizedPerson) && currentKnownCount > 0) {
+        addedInThisRun++;
+        setMembers((prev) => {
+          if (prev.length === 0) return prev;
+          let targetIdx = -1;
+          for (let k = prev.length - 1; k >= 0; k--) {
+            if (!prev[k].pinNumber.trim()) {
+              targetIdx = k;
+              break;
+            }
           }
-        }
-        if (targetIdx === -1) targetIdx = runningDrafts.length - 1;
-        const prevTarget = runningDrafts[targetIdx];
-        runningDrafts[targetIdx] = {
-          ...prevTarget,
-          pinNumber: prevTarget.pinNumber || normalizedPerson.pinNumber,
-        };
-        setMembers([...runningDrafts]);
+          if (targetIdx === -1) targetIdx = prev.length - 1;
+          return prev.map((m, idx) =>
+            idx === targetIdx
+              ? { ...m, pinNumber: m.pinNumber || normalizedPerson.pinNumber }
+              : m
+          );
+        });
         return;
       }
 
-      const draft = toDraft(normalizedPerson, runningDrafts.length);
-      runningDrafts.push(draft);
-      setMembers([...runningDrafts]);
+      const prevCount = currentKnownCount;
+      const draft = toDraft(normalizedPerson, currentKnownCount);
+      currentKnownCount++;
+      addedInThisRun++;
+
+      setMembers((prev) => [...prev, draft]);
 
       if (!firstSelectedId) {
         firstSelectedId = draft.localId;
-        setActiveMemberId(firstSelectedId);
+        setActiveMemberId((prevId) => prevId ?? draft.localId);
       }
 
       if (
         prevCount === 0 &&
-        runningDrafts.length > 0 &&
         typeof window !== 'undefined' &&
         window.innerWidth < 1024
       ) {
@@ -436,10 +445,11 @@ export default function App() {
           .then((snippetsList) => {
             const snips = snippetsList[0];
             if (!snips || Object.keys(snips).length === 0) return;
-            runningDrafts = runningDrafts.map((m) =>
-              m.localId === draft.localId ? { ...m, fieldSnippets: snips } : m
+            setMembers((prev) =>
+              prev.map((m) =>
+                m.localId === draft.localId ? { ...m, fieldSnippets: snips } : m
+              )
             );
-            setMembers([...runningDrafts]);
           })
           .catch(() => {
             // Snippet crop is an optional visual aid
@@ -448,16 +458,16 @@ export default function App() {
     };
 
     try {
-      // Text-only paste mode: single fast streaming call
-      if (images.length === 0) {
+      // Text-only paste mode: single fast streaming call (never mixes stale tray photos)
+      if (source === 'text') {
         setScanProgress({
           currentPhoto: 1,
           totalPhotos: 1,
           stage: 'scanning',
-          detectedCount: runningDrafts.length,
+          detectedCount: currentKnownCount,
         });
         let textCount = 0;
-        await callExtractStreamApi([], {
+        await callExtractStreamApi([], rawText, {
           onMember: (p) => {
             textCount++;
             appendStreamedPerson(p);
@@ -515,7 +525,7 @@ export default function App() {
           currentPhoto: Math.min(totalToScan, completedInRun + 1),
           totalPhotos: totalToScan,
           stage,
-          detectedCount: runningDrafts.length,
+          detectedCount: currentKnownCount,
           photoStatuses: workingImages.map(
             (img) => img.scanStatus ?? 'pending'
           ),
@@ -539,7 +549,7 @@ export default function App() {
         let pass1Count = 0;
 
         try {
-          const pass1 = await callExtractStreamApi([scanInputPhoto], {
+          const pass1 = await callExtractStreamApi([scanInputPhoto], '', {
             onRotations: (rotations) => {
               const deg = resolveSingleRotation(rotations, []);
               if (deg !== 0 && !rotationPromise) {
@@ -618,16 +628,12 @@ export default function App() {
           ) {
             syncScanProgress('rotating');
             const retryPhoto = uprightPhoto;
-            try {
-              await callExtractStreamApi([retryPhoto], {
-                onMember: (member) => {
-                  appendStreamedPerson(member, retryPhoto.data);
-                  syncScanProgress('rotating');
-                },
-              });
-            } catch {
-              // Keep pass1 state if rotation pass fails
-            }
+            await callExtractStreamApi([retryPhoto], '', {
+              onMember: (member) => {
+                appendStreamedPerson(member, retryPhoto.data);
+                syncScanProgress('rotating');
+              },
+            });
           }
 
           workingImages[photoIdx] = {
@@ -682,7 +688,7 @@ export default function App() {
 
       await Promise.all(workers);
 
-      if (runningDrafts.length === 0) {
+      if (currentKnownCount === 0 && addedInThisRun === 0) {
         if (photoErrors.length > 0) {
           throw new Error(photoErrors[0]);
         }
@@ -699,7 +705,6 @@ export default function App() {
 
       if (mode === 'append' && photoErrors.length === 0) {
         setImages([]);
-        setRawText('');
       }
     } catch (err) {
       setError(
@@ -770,6 +775,9 @@ export default function App() {
       existing?.familyGroupId ?? familyGroupId,
       existing?.id
     );
+    if (replaceExistingId && existing?.householdCode && !rec.householdCode) {
+      rec.householdCode = existing.householdCode;
+    }
 
     if (existing) {
       setRecords((prev) => prev.map((r) => (r.id === existing.id ? rec : r)));

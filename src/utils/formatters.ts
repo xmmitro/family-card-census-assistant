@@ -59,6 +59,33 @@ function isValidCalendarDate(year: number, month: number, day: number): boolean 
   return dt.getTime() <= now.getTime();
 }
 
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
 export function formatDobVariants(rawDate: string): DobVariants | null {
   const normalized = toEnglishDigits(rawDate).trim();
   const isoMatch = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
@@ -93,6 +120,25 @@ export function formatDobVariants(rawDate: string): DobVariants | null {
     };
   }
 
+  const textMonthMatch = normalized.match(
+    /^(\d{1,2})[\s-]+([A-Za-z]+)[\s,-]+(\d{4})$/
+  );
+  if (textMonthMatch) {
+    const [, d, monText, y] = textMonthMatch;
+    const mNum = MONTH_NAME_MAP[monText.toLowerCase()];
+    if (!mNum || !isValidCalendarDate(Number(y), mNum, Number(d))) return null;
+    const mm = String(mNum).padStart(2, '0');
+    const dd = d.padStart(2, '0');
+    return {
+      iso: `${y}-${mm}-${dd}`,
+      slash: `${dd}/${mm}/${y}`,
+      dash: `${dd}-${mm}-${y}`,
+      day: dd,
+      month: mm,
+      year: y,
+    };
+  }
+
   return null;
 }
 
@@ -101,6 +147,17 @@ export interface MemberValidationWarnings {
   pinNumber?: string;
   dateOfBirth?: string;
   mobile?: string;
+}
+
+export function buildLegacyNidWithBirthYear(
+  idNumber: string,
+  dateOfBirth: string
+): string | null {
+  const digits = cleanIdDigits(idNumber);
+  if (digits.length !== 13) return null;
+  const dobYear = formatDobVariants(dateOfBirth)?.year;
+  if (!dobYear || dobYear.length !== 4) return null;
+  return `${dobYear}${digits}`;
 }
 
 export function validateMemberFields(
@@ -115,6 +172,7 @@ export function validateMemberFields(
 ): MemberValidationWarnings {
   const warnings: MemberValidationWarnings = {};
   const isBn = lang === 'bn';
+  const dobYear = formatDobVariants(person.dateOfBirth)?.year;
 
   const rawId = person.idNumber.trim();
   if (rawId) {
@@ -128,25 +186,58 @@ export function validateMemberFields(
       }
     } else if (person.documentType === 'NID_SMART') {
       if (len !== 10) {
-        warnings.idNumber =
-          len === 13 || len === 17
-            ? isBn
-              ? `স্মার্ট এনআইডি সাধারণত ১০ ডিজিটের হয় (এখানে ${len} ডিজিট)`
-              : `Smart NID is 10 digits (${len} digits looks like Legacy NID)`
-            : isBn
-              ? `স্মার্ট এনআইডি ১০ ডিজিটের হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
-              : `Smart NID requires 10 digits (found ${len})`;
+        if (len === 13) {
+          warnings.idNumber = isBn
+            ? dobYear
+              ? `সাধারণ স্মার্ট এনআইডি ১০ ডিজিটের হয়। ১৩ ডিজিট পুরাতন এনআইডি হলে আগে জন্ম সাল (${dobYear}) বসিয়ে ১৭ ডিজিট করুন।`
+              : 'সাধারণ স্মার্ট এনআইডি ১০ ডিজিটের হয়। ১৩ ডিজিট পুরাতন এনআইডি হলে আগে জন্ম সাল (YYYY) বসিয়ে ১৭ ডিজিট করুন।'
+            : dobYear
+              ? `Regular Smart NID must be 10 digits (13 digits looks like Legacy NID — add birth year ${dobYear} before ID or switch type)`
+              : 'Regular Smart NID must be 10 digits (13 digits looks like Legacy NID — add 4-digit birth year before ID or switch type)';
+        } else if (len === 17) {
+          warnings.idNumber = isBn
+            ? 'সাধারণ স্মার্ট এনআইডি ১০ ডিজিটের হয় (১৭ ডিজিট পুরাতন এনআইডি বা জন্ম নিবন্ধন হতে পারে)'
+            : 'Regular Smart NID must be 10 digits (17 digits looks like Legacy NID or Birth Certificate)';
+        } else {
+          warnings.idNumber = isBn
+            ? `সাধারণ এনআইডি ১০ ডিজিটের হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
+            : `Regular Smart NID requires 10 digits (found ${len})`;
+        }
       }
     } else if (person.documentType === 'NID_OLD') {
-      if (len !== 13 && len !== 17) {
+      if (len === 13) {
         warnings.idNumber = isBn
-          ? `পুরাতন এনআইডি ১৩ বা ১৭ ডিজিটের হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
-          : `Legacy NID must be 13 or 17 digits (found ${len})`;
+          ? dobYear
+            ? `পুরাতন ১৩ ডিজিটের এনআইডি-তে ১৭ ডিজিট করতে নম্বরের আগে জন্ম সাল (${dobYear}) ব্যবহার করুন`
+            : 'পুরাতন ১৩ ডিজিটের এনআইডি-তে ১৭ ডিজিট করতে নম্বরের আগে ৪ ডিজিটের জন্ম সাল (YYYY) ব্যবহার করুন'
+          : dobYear
+            ? `Legacy 13-digit NID should use birth year (${dobYear}) before the NID number to make 17 digits`
+            : 'Legacy 13-digit NID should use 4-digit birth year (YYYY) before the NID number to make 17 digits';
+      } else if (len === 17) {
+        if (dobYear && !digits.startsWith(dobYear)) {
+          warnings.idNumber = isBn
+            ? `১৭ ডিজিটের পুরাতন এনআইডি সাধারণত জন্ম সাল (${dobYear}) দিয়ে শুরু হয় — নম্বরটি যাচাই করুন`
+            : `17-digit Legacy NID should start with birth year (${dobYear}) before the 13-digit ID`;
+        }
+      } else {
+        warnings.idNumber = isBn
+          ? `পুরাতন এনআইডি ১৭ ডিজিটের (জন্ম সাল + ১৩ ডিজিট) হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
+          : `Legacy NID must be 17 digits (birth year + 13 digits) or 13 digits (found ${len})`;
       }
-    } else if (len !== 10 && len !== 13 && len !== 17) {
-      warnings.idNumber = isBn
-        ? `আইডি নম্বর ১০, ১৩ বা ১৭ ডিজিটের হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
-        : `ID must be 10, 13, or 17 digits (found ${len})`;
+    } else {
+      if (len === 13) {
+        warnings.idNumber = isBn
+          ? dobYear
+            ? `১৩ ডিজিটের পুরাতন এনআইডি-তে নম্বরের আগে জন্ম সাল (${dobYear}) যোগ করুন (স্মার্ট এনআইডি ১০ ডিজিটের)`
+            : '১৩ ডিজিটের পুরাতন এনআইডি-তে নম্বরের আগে জন্ম সাল (YYYY) যোগ করুন (স্মার্ট এনআইডি ১০ ডিজিটের)'
+          : dobYear
+            ? `13-digit Legacy NID needs birth year (${dobYear}) before ID (regular Smart NID is 10 digits)`
+            : '13-digit Legacy NID needs 4-digit birth year (YYYY) before ID (regular Smart NID is 10 digits)';
+      } else if (len !== 10 && len !== 17) {
+        warnings.idNumber = isBn
+          ? `সাধারণ এনআইডি ১০ ডিজিট বা পুরাতন/জন্ম নিবন্ধন ১৭ ডিজিটের হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
+          : `Regular NID is 10 digits, Legacy NID / Birth Cert is 17 digits (found ${len})`;
+      }
     }
   }
 

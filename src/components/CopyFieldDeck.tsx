@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   CensusRecord,
+  DocumentType,
   FamilyMemberDraft,
   RelationshipType,
   SnippetKey,
@@ -19,6 +20,7 @@ import {
 } from '../types';
 import { getText } from '../i18n';
 import {
+  buildLegacyNidWithBirthYear,
   buildSummaryText,
   buildTsvRow,
   cleanIdDigits,
@@ -212,7 +214,13 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
       : null;
 
   const dobVariants = formatDobVariants(activeMember.dateOfBirth);
-  const docLabel = t.docBadges[activeMember.documentType] ?? t.docBadges.OTHER;
+  const legacyNid17 =
+    activeMember.documentType !== 'BIRTH_CERTIFICATE'
+      ? buildLegacyNidWithBirthYear(
+          activeMember.idNumber,
+          activeMember.dateOfBirth
+        )
+      : null;
   const activeWarnings = validateMemberFields(activeMember, lang);
   const activeDuplicateSaved = findDuplicateSavedRecord(
     activeMember,
@@ -269,7 +277,26 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 {lang === 'bn' ? 'জন সদস্য' : members.length === 1 ? 'member' : 'members'}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-medium text-emerald-800">{docLabel}</span>
+              <select
+                aria-label={
+                  lang === 'bn' ? 'ডকুমেন্টের ধরন' : 'Document type'
+                }
+                value={activeMember.documentType}
+                onChange={(e) =>
+                  onUpdateMember({
+                    ...activeMember,
+                    documentType: e.target.value as DocumentType,
+                  })
+                }
+                className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-2 py-0.5 text-xs font-medium text-emerald-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer"
+              >
+                <option value="NID_SMART">{t.docBadges.NID_SMART}</option>
+                <option value="NID_OLD">{t.docBadges.NID_OLD}</option>
+                <option value="BIRTH_CERTIFICATE">
+                  {t.docBadges.BIRTH_CERTIFICATE}
+                </option>
+                <option value="OTHER">{t.docBadges.OTHER}</option>
+              </select>
               <span aria-hidden="true">·</span>
               <span>
                 {copiedCount}/{nonEmptyCount} {t.fieldsCopiedOf}
@@ -331,8 +358,18 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
             const allDone = mTotal > 0 && mCopied >= Math.min(4, mTotal);
             const mWarnings = validateMemberFields(m, lang);
             const mDupSaved = findDuplicateSavedRecord(m, savedRecords);
+            const mDigits = cleanIdDigits(m.idNumber);
+            const mDupBatch =
+              mDigits.length >= 6 &&
+              members.some(
+                (other) =>
+                  other.localId !== m.localId &&
+                  cleanIdDigits(other.idNumber) === mDigits
+              );
             const mHasWarning =
-              Object.keys(mWarnings).length > 0 || Boolean(mDupSaved);
+              Object.keys(mWarnings).length > 0 ||
+              Boolean(mDupSaved) ||
+              mDupBatch;
 
             return (
               <div
@@ -696,6 +733,27 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                     {activeMember.copiedKeys['idNumber_digits'] ? '✓ ' : ''}
                     {cleanIdDigits(val)} ({cleanIdDigits(val).length} digits)
                   </button>
+                  {legacyNid17 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateMember({
+                          ...activeMember,
+                          documentType:
+                            activeMember.documentType === 'NID_SMART' ||
+                            activeMember.documentType === 'OTHER'
+                              ? 'NID_OLD'
+                              : activeMember.documentType,
+                          idNumber: legacyNid17,
+                        })
+                      }
+                      className="min-h-[36px] px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-mono font-semibold text-amber-950 cursor-pointer"
+                    >
+                      {lang === 'bn'
+                        ? `+ জন্ম সাল যোগ করুন: ${legacyNid17} (১৭ ডিজিট)`
+                        : `+ Birth Year: ${legacyNid17} (17 digits)`}
+                    </button>
+                  )}
                 </div>
               )}
 
