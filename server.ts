@@ -235,10 +235,18 @@ class IncrementalExtractionParser {
   private braceDepth = 0;
   private bracketDepth = 0;
 
+  private readonly onRotations: (rotations: number[]) => void;
+  private readonly onMember: (
+    member: ReturnType<typeof normalizeMember>
+  ) => void;
+
   constructor(
-    private readonly onRotations: (rotations: number[]) => void,
-    private readonly onMember: (member: ReturnType<typeof normalizeMember>) => void
-  ) {}
+    onRotations: (rotations: number[]) => void,
+    onMember: (member: ReturnType<typeof normalizeMember>) => void
+  ) {
+    this.onRotations = onRotations;
+    this.onMember = onMember;
+  }
 
   getRotations(): number[] {
     return this.imageRotations;
