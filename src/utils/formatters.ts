@@ -160,6 +160,36 @@ export function buildLegacyNidWithBirthYear(
   return `${dobYear}${digits}`;
 }
 
+export function autoConvertLegacyNid(person: {
+  documentType: DocumentType;
+  idNumber: string;
+  dateOfBirth: string;
+}): { documentType: DocumentType; idNumber: string } {
+  if (person.documentType === 'BIRTH_CERTIFICATE') {
+    return {
+      documentType: person.documentType,
+      idNumber: person.idNumber,
+    };
+  }
+  const legacy17 = buildLegacyNidWithBirthYear(
+    person.idNumber,
+    person.dateOfBirth
+  );
+  if (!legacy17) {
+    return {
+      documentType: person.documentType,
+      idNumber: person.idNumber,
+    };
+  }
+  return {
+    documentType:
+      person.documentType === 'NID_SMART' || person.documentType === 'OTHER'
+        ? 'NID_OLD'
+        : person.documentType,
+    idNumber: legacy17,
+  };
+}
+
 export function validateMemberFields(
   person: {
     documentType: DocumentType;
@@ -184,60 +214,18 @@ export function validateMemberFields(
           ? `১৭ ডিজিটের জন্ম নিবন্ধন নম্বর প্রয়োজন (পাওয়া গেছে ${len} ডিজিট)`
           : `Birth Certificate requires 17 digits (found ${len})`;
       }
-    } else if (person.documentType === 'NID_SMART') {
-      if (len !== 10) {
-        if (len === 13) {
-          warnings.idNumber = isBn
-            ? dobYear
-              ? `সাধারণ স্মার্ট এনআইডি ১০ ডিজিটের হয়। ১৩ ডিজিট পুরাতন এনআইডি হলে আগে জন্ম সাল (${dobYear}) বসিয়ে ১৭ ডিজিট করুন।`
-              : 'সাধারণ স্মার্ট এনআইডি ১০ ডিজিটের হয়। ১৩ ডিজিট পুরাতন এনআইডি হলে আগে জন্ম সাল (YYYY) বসিয়ে ১৭ ডিজিট করুন।'
-            : dobYear
-              ? `Regular Smart NID must be 10 digits (13 digits looks like Legacy NID — add birth year ${dobYear} before ID or switch type)`
-              : 'Regular Smart NID must be 10 digits (13 digits looks like Legacy NID — add 4-digit birth year before ID or switch type)';
-        } else if (len === 17) {
-          warnings.idNumber = isBn
-            ? 'সাধারণ স্মার্ট এনআইডি ১০ ডিজিটের হয় (১৭ ডিজিট পুরাতন এনআইডি বা জন্ম নিবন্ধন হতে পারে)'
-            : 'Regular Smart NID must be 10 digits (17 digits looks like Legacy NID or Birth Certificate)';
-        } else {
-          warnings.idNumber = isBn
-            ? `সাধারণ এনআইডি ১০ ডিজিটের হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
-            : `Regular Smart NID requires 10 digits (found ${len})`;
-        }
-      }
-    } else if (person.documentType === 'NID_OLD') {
-      if (len === 13) {
-        warnings.idNumber = isBn
-          ? dobYear
-            ? `পুরাতন ১৩ ডিজিটের এনআইডি-তে ১৭ ডিজিট করতে নম্বরের আগে জন্ম সাল (${dobYear}) ব্যবহার করুন`
-            : 'পুরাতন ১৩ ডিজিটের এনআইডি-তে ১৭ ডিজিট করতে নম্বরের আগে ৪ ডিজিটের জন্ম সাল (YYYY) ব্যবহার করুন'
-          : dobYear
-            ? `Legacy 13-digit NID should use birth year (${dobYear}) before the NID number to make 17 digits`
-            : 'Legacy 13-digit NID should use 4-digit birth year (YYYY) before the NID number to make 17 digits';
-      } else if (len === 17) {
-        if (dobYear && !digits.startsWith(dobYear)) {
-          warnings.idNumber = isBn
-            ? `১৭ ডিজিটের পুরাতন এনআইডি সাধারণত জন্ম সাল (${dobYear}) দিয়ে শুরু হয় — নম্বরটি যাচাই করুন`
-            : `17-digit Legacy NID should start with birth year (${dobYear}) before the 13-digit ID`;
-        }
-      } else {
-        warnings.idNumber = isBn
-          ? `পুরাতন এনআইডি ১৭ ডিজিটের (জন্ম সাল + ১৩ ডিজিট) হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
-          : `Legacy NID must be 17 digits (birth year + 13 digits) or 13 digits (found ${len})`;
-      }
-    } else {
-      if (len === 13) {
-        warnings.idNumber = isBn
-          ? dobYear
-            ? `১৩ ডিজিটের পুরাতন এনআইডি-তে নম্বরের আগে জন্ম সাল (${dobYear}) যোগ করুন (স্মার্ট এনআইডি ১০ ডিজিটের)`
-            : '১৩ ডিজিটের পুরাতন এনআইডি-তে নম্বরের আগে জন্ম সাল (YYYY) যোগ করুন (স্মার্ট এনআইডি ১০ ডিজিটের)'
-          : dobYear
-            ? `13-digit Legacy NID needs birth year (${dobYear}) before ID (regular Smart NID is 10 digits)`
-            : '13-digit Legacy NID needs 4-digit birth year (YYYY) before ID (regular Smart NID is 10 digits)';
-      } else if (len !== 10 && len !== 17) {
-        warnings.idNumber = isBn
-          ? `সাধারণ এনআইডি ১০ ডিজিট বা পুরাতন/জন্ম নিবন্ধন ১৭ ডিজিটের হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
-          : `Regular NID is 10 digits, Legacy NID / Birth Cert is 17 digits (found ${len})`;
-      }
+    } else if (len === 13) {
+      warnings.idNumber = isBn
+        ? dobYear
+          ? `পুরাতন ১৩ ডিজিটের এনআইডি-তে ১৭ ডিজিট করতে নম্বরের আগে জন্ম সাল (${dobYear}) যোগ করুন`
+          : 'পুরাতন ১৩ ডিজিটের এনআইডি-তে ১৭ ডিজিট করতে নম্বরের আগে ৪ ডিজিটের জন্ম সাল (YYYY) যোগ করুন'
+        : dobYear
+          ? `13-digit Legacy NID needs birth year (${dobYear}) before the NID number to make 17 digits`
+          : '13-digit Legacy NID needs 4-digit birth year (YYYY) before the NID number to make 17 digits';
+    } else if (len !== 10 && len !== 17) {
+      warnings.idNumber = isBn
+        ? `এনআইডি নম্বর ১০ ডিজিট (স্মার্ট) বা ১৭ ডিজিটের (জন্ম সাল + ১৩ ডিজিট) হতে হবে (পাওয়া গেছে ${len} ডিজিট)`
+        : `NID must be 10 digits (Smart) or 17 digits (Birth Year + 13-digit Legacy) (found ${len})`;
     }
   }
 

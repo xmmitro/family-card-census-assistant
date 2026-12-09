@@ -19,6 +19,7 @@ import {
   UiLanguage,
 } from './types';
 import {
+  autoConvertLegacyNid,
   extractFieldSnippetsForMembers,
   rotateImageDataUrl,
 } from './utils/formatters';
@@ -50,8 +51,12 @@ function toDraft(
       ? 'Head'
       : 'Other';
 
+  const converted = autoConvertLegacyNid(person);
+
   return {
     ...person,
+    documentType: converted.documentType,
+    idNumber: converted.idNumber,
     localId: `${Date.now()}-${fallbackIndex}-${Math.random()
       .toString(36)
       .slice(2, 6)}`,

@@ -184,14 +184,66 @@ function numOr(v: unknown, fallback: number): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+const BN_DIGIT_MAP: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+function toAsciiDigits(input: string): string {
+  return input.replace(/[০-৯]/g, (ch) => BN_DIGIT_MAP[ch] ?? ch);
+}
+
+function extractBirthYear(rawDob: string): string | null {
+  const s = toAsciiDigits(rawDob).trim();
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) {
+    const y = Number(iso[1]);
+    if (y >= 1900 && y <= new Date().getFullYear()) return iso[1];
+  }
+  const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) {
+    const y = Number(dmy[3]);
+    if (y >= 1900 && y <= new Date().getFullYear()) return dmy[3];
+  }
+  const txt = s.match(/^\d{1,2}[\s-]+[A-Za-z]+[\s,-]+(\d{4})$/);
+  if (txt) {
+    const y = Number(txt[1]);
+    if (y >= 1900 && y <= new Date().getFullYear()) return txt[1];
+  }
+  return null;
+}
+
 function normalizeMember(m: Record<string, unknown>) {
+  let documentType = strVal(m.documentType) || 'OTHER';
+  let idNumber = strVal(m.idNumber);
+  const dateOfBirth = strVal(m.dateOfBirth);
+
+  const idDigits = toAsciiDigits(idNumber).replace(/[^\d]/g, '');
+  if (documentType !== 'BIRTH_CERTIFICATE' && idDigits.length === 13) {
+    const birthYear = extractBirthYear(dateOfBirth);
+    if (birthYear) {
+      idNumber = `${birthYear}${idDigits}`;
+      if (documentType === 'NID_SMART' || documentType === 'OTHER') {
+        documentType = 'NID_OLD';
+      }
+    }
+  }
+
   return {
-    documentType: strVal(m.documentType) || 'OTHER',
+    documentType,
     nameEn: strVal(m.nameEn),
     nameBn: strVal(m.nameBn),
-    idNumber: strVal(m.idNumber),
+    idNumber,
     pinNumber: strVal(m.pinNumber),
-    dateOfBirth: strVal(m.dateOfBirth),
+    dateOfBirth,
     fatherNameBn: strVal(m.fatherNameBn),
     fatherNameEn: strVal(m.fatherNameEn),
     motherNameBn: strVal(m.motherNameBn),

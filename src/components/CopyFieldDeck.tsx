@@ -20,6 +20,7 @@ import {
 } from '../types';
 import { getText } from '../i18n';
 import {
+  autoConvertLegacyNid,
   buildLegacyNidWithBirthYear,
   buildSummaryText,
   buildTsvRow,
@@ -621,12 +622,27 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                       id={`field-${activeMember.localId}-${key}`}
                       rows={2}
                       value={val}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        if (key === 'dateOfBirth') {
+                          const converted = autoConvertLegacyNid({
+                            documentType: activeMember.documentType,
+                            idNumber: activeMember.idNumber,
+                            dateOfBirth: nextVal,
+                          });
+                          onUpdateMember({
+                            ...activeMember,
+                            dateOfBirth: nextVal,
+                            documentType: converted.documentType,
+                            idNumber: converted.idNumber,
+                          });
+                          return;
+                        }
                         onUpdateMember({
                           ...activeMember,
-                          [key]: e.target.value,
-                        })
-                      }
+                          [key]: nextVal,
+                        });
+                      }}
                       className={`flex-1 min-w-0 rounded-xl border px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 ${
                         fieldWarning
                           ? 'border-amber-400 bg-amber-50/40 focus:bg-white focus:ring-amber-500'
@@ -638,12 +654,27 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                       id={`field-${activeMember.localId}-${key}`}
                       type="text"
                       value={val}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        if (key === 'dateOfBirth') {
+                          const converted = autoConvertLegacyNid({
+                            documentType: activeMember.documentType,
+                            idNumber: activeMember.idNumber,
+                            dateOfBirth: nextVal,
+                          });
+                          onUpdateMember({
+                            ...activeMember,
+                            dateOfBirth: nextVal,
+                            documentType: converted.documentType,
+                            idNumber: converted.idNumber,
+                          });
+                          return;
+                        }
                         onUpdateMember({
                           ...activeMember,
-                          [key]: e.target.value,
-                        })
-                      }
+                          [key]: nextVal,
+                        });
+                      }}
                       className={`flex-1 min-w-0 min-h-[48px] rounded-xl border px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 ${
                         fieldWarning
                           ? 'border-amber-400 bg-amber-50/40 focus:bg-white focus:ring-amber-500'
