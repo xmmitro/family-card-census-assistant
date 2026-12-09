@@ -1,0 +1,171 @@
+import { FamilyMemberDraft, PhotoScanState } from '../types';
+
+export interface PersistedImageSlot {
+  id: string;
+  data: string;
+  mimeType: string;
+  scanStatus?: PhotoScanState;
+  scanError?: string;
+}
+
+export interface PersistedActiveDraft {
+  members: FamilyMemberDraft[];
+  activeMemberId: string | null;
+  householdCode: string;
+  familyGroupId: string;
+  rawText: string;
+  docTypeHint: 'auto' | 'nid' | 'birth_certificate';
+}
+
+const ACTIVE_DRAFT_KEY = 'familycard_active_draft_v1';
+const IDB_NAME = 'familycard_draft_db';
+const IDB_STORE = 'drafts';
+const IDB_IMAGES_KEY = 'active_images_v1';
+
+export function loadActiveDraftSync(): PersistedActiveDraft | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedActiveDraft>;
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    const members = Array.isArray(parsed.members) ? parsed.members : [];
+    const activeMemberId =
+      typeof parsed.activeMemberId === 'string' &&
+      members.some((m) => m.localId === parsed.activeMemberId)
+        ? parsed.activeMemberId
+        : members[0]?.localId ?? null;
+
+    return {
+      members,
+      activeMemberId,
+      householdCode:
+        typeof parsed.householdCode === 'string' ? parsed.householdCode : '',
+      familyGroupId:
+        typeof parsed.familyGroupId === 'string' ? parsed.familyGroupId : '',
+      rawText: typeof parsed.rawText === 'string' ? parsed.rawText : '',
+      docTypeHint:
+        parsed.docTypeHint === 'nid' ||
+        parsed.docTypeHint === 'birth_certificate'
+          ? parsed.docTypeHint
+          : 'auto',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveDraftSync(draft: PersistedActiveDraft): void {
+  const isEmpty =
+    draft.members.length === 0 &&
+    !draft.householdCode.trim() &&
+    !draft.rawText.trim();
+
+  try {
+    if (isEmpty) {
+      localStorage.removeItem(ACTIVE_DRAFT_KEY);
+      return;
+    }
+    localStorage.setItem(ACTIVE_DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Fallback without image crop snippets if localStorage quota is tight
+    try {
+      const compact: PersistedActiveDraft = {
+        ...draft,
+        members: draft.members.map(({ fieldSnippets: _drop, ...rest }) => rest),
+      };
+      localStorage.setItem(ACTIVE_DRAFT_KEY, JSON.stringify(compact));
+    } catch {
+      // Ignore storage quota errors in restricted private browsers
+    }
+  }
+}
+
+function openDraftDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function loadDraftImages(): Promise<PersistedImageSlot[]> {
+  const db = await openDraftDb();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(IDB_IMAGES_KEY);
+      req.onsuccess = () => {
+        const raw = req.result;
+        if (!Array.isArray(raw)) {
+          resolve([]);
+          return;
+        }
+        const sanitized: PersistedImageSlot[] = raw
+          .filter(
+            (item): item is PersistedImageSlot =>
+              typeof item === 'object' &&
+              item !== null &&
+              typeof item.id === 'string' &&
+              typeof item.data === 'string' &&
+              typeof item.mimeType === 'string'
+          )
+          .map((item) => ({
+            ...item,
+            // Any scan interrupted by tab kill/refresh returns to pending for Retry Unfinished
+            scanStatus:
+              item.scanStatus === 'scanning' ? 'pending' : item.scanStatus,
+          }));
+        resolve(sanitized);
+      };
+      req.onerror = () => resolve([]);
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    } catch {
+      db.close();
+      resolve([]);
+    }
+  });
+}
+
+export async function saveDraftImages(
+  images: PersistedImageSlot[]
+): Promise<void> {
+  const db = await openDraftDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      if (images.length === 0) {
+        store.delete(IDB_IMAGES_KEY);
+      } else {
+        store.put(images, IDB_IMAGES_KEY);
+      }
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}

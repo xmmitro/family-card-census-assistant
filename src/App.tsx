@@ -23,6 +23,12 @@ import {
   extractFieldSnippetsForMembers,
   rotateImageDataUrl,
 } from './utils/formatters';
+import {
+  loadActiveDraftSync,
+  loadDraftImages,
+  saveActiveDraftSync,
+  saveDraftImages,
+} from './utils/draftStorage';
 
 const STORAGE_KEY = 'familycard_census_records_v1';
 const LANG_STORAGE_KEY = 'familycard_ui_lang_v1';
@@ -105,22 +111,38 @@ export default function App() {
     }
   });
 
+  const initialDraftRef = useRef<ReturnType<typeof loadActiveDraftSync> | null>(
+    undefined as unknown as ReturnType<typeof loadActiveDraftSync> | null
+  );
+  if (initialDraftRef.current === undefined) {
+    initialDraftRef.current = loadActiveDraftSync();
+  }
+  const initialDraft = initialDraftRef.current;
+
   const [activeView, setActiveView] = useState<ActiveView>('scan');
   const [docTypeHint, setDocTypeHint] = useState<
     'auto' | 'nid' | 'birth_certificate'
-  >('auto');
+  >(() => initialDraft?.docTypeHint ?? 'auto');
   const [images, setImages] = useState<ImageSlot[]>([]);
-  const [rawText, setRawText] = useState('');
-  const [members, setMembers] = useState<FamilyMemberDraft[]>([]);
-  const [activeMemberId, setActiveMemberId] = useState<string | null>(null);
-  const [householdCode, setHouseholdCode] = useState('');
-  const [familyGroupId, setFamilyGroupId] = useState<string>(() =>
-    createFamilyGroupId()
+  const [rawText, setRawText] = useState(() => initialDraft?.rawText ?? '');
+  const [members, setMembers] = useState<FamilyMemberDraft[]>(
+    () => initialDraft?.members ?? []
+  );
+  const [activeMemberId, setActiveMemberId] = useState<string | null>(
+    () => initialDraft?.activeMemberId ?? null
+  );
+  const [householdCode, setHouseholdCode] = useState(
+    () => initialDraft?.householdCode ?? ''
+  );
+  const [familyGroupId, setFamilyGroupId] = useState<string>(
+    () => initialDraft?.familyGroupId || createFamilyGroupId()
   );
   const [isExtracting, setIsExtracting] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const deckRef = useRef<HTMLDivElement>(null);
+  const imagesTouchedRef = useRef(false);
+  const draftImagesHydratedRef = useRef(false);
 
   const scrollToDeck = () => {
     deckRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -153,10 +175,48 @@ export default function App() {
     }
   }, [lang]);
 
+  useEffect(() => {
+    saveActiveDraftSync({
+      members,
+      activeMemberId,
+      householdCode,
+      familyGroupId,
+      rawText,
+      docTypeHint,
+    });
+  }, [
+    members,
+    activeMemberId,
+    householdCode,
+    familyGroupId,
+    rawText,
+    docTypeHint,
+  ]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadDraftImages().then((savedImages) => {
+      if (cancelled) return;
+      draftImagesHydratedRef.current = true;
+      if (!imagesTouchedRef.current && savedImages.length > 0) {
+        setImages(savedImages);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!draftImagesHydratedRef.current) return;
+    saveDraftImages(images);
+  }, [images]);
+
   const t = getText(lang);
 
   const handleNewFamily = () => {
     if (isExtracting) return;
+    imagesTouchedRef.current = true;
     setImages([]);
     setRawText('');
     setMembers([]);
@@ -171,6 +231,7 @@ export default function App() {
     if (isExtracting) return;
     const target = images.find((item) => item.id === id);
     if (!target) return;
+    imagesTouchedRef.current = true;
     const rotated = await rotateImageDataUrl(target.data, 90);
     setImages((prev) =>
       prev.map((item) =>
@@ -1030,10 +1091,12 @@ export default function App() {
                 rawText={rawText}
                 onAddImages={(added) => {
                   if (isExtracting) return;
+                  imagesTouchedRef.current = true;
                   setImages((prev) => [...prev, ...added].slice(0, 8));
                 }}
                 onRemoveImage={(id) => {
                   if (isExtracting) return;
+                  imagesTouchedRef.current = true;
                   setImages((prev) => prev.filter((item) => item.id !== id));
                 }}
                 onRotateImage={handleRotateImage}
@@ -1041,6 +1104,7 @@ export default function App() {
                 onExtract={handleExtract}
                 onClearTray={() => {
                   if (isExtracting) return;
+                  imagesTouchedRef.current = true;
                   setImages([]);
                   setRawText('');
                   setError(null);
