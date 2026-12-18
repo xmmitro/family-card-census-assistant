@@ -28,12 +28,18 @@ import {
   rotateImageDataUrl,
 } from './utils/formatters';
 import {
+  clearAllSavedFamilyPhotos,
+  deleteSavedFamilyPhotos,
+  getHouseholdGroupKey,
   loadActiveDraftSync,
+  loadAllSavedFamilyPhotos,
   loadDraftImages,
   loadPortalPhotos,
+  PersistedPortalPhotos,
   saveActiveDraftSync,
   saveDraftImages,
   savePortalPhotos,
+  saveSavedFamilyPhotos,
 } from './utils/draftStorage';
 import { readImageWithCropSource } from './utils/pdfProcessor';
 
@@ -135,6 +141,9 @@ export default function App() {
     null
   );
   const [homePhoto, setHomePhoto] = useState<CroppedPortalPhoto | null>(null);
+  const [savedFamilyPhotos, setSavedFamilyPhotos] = useState<
+    Record<string, PersistedPortalPhotos>
+  >({});
   const [cropModalTarget, setCropModalTarget] = useState<{
     kind: PortalPhotoKind;
     image: ImageSlot;
@@ -226,6 +235,10 @@ export default function App() {
         if (savedPortal.passport) setPassportPhoto(savedPortal.passport);
         if (savedPortal.home) setHomePhoto(savedPortal.home);
       }
+    });
+    loadAllSavedFamilyPhotos().then((familyMap) => {
+      if (cancelled) return;
+      setSavedFamilyPhotos(familyMap);
     });
     return () => {
       cancelled = true;
@@ -891,30 +904,59 @@ export default function App() {
     draft: FamilyMemberDraft,
     sharedSavedAt?: string,
     sharedGroupId?: string,
-    existingId?: string
+    existingId?: string,
+    indexSeed = 0
   ): CensusRecord => ({
     documentType: draft.documentType,
-    nameEn: draft.nameEn,
-    nameBn: draft.nameBn,
-    idNumber: draft.idNumber,
-    pinNumber: draft.pinNumber,
-    dateOfBirth: draft.dateOfBirth,
-    fatherNameBn: draft.fatherNameBn,
-    fatherNameEn: draft.fatherNameEn,
-    motherNameBn: draft.motherNameBn,
-    motherNameEn: draft.motherNameEn,
-    spouseNameBn: draft.spouseNameBn,
-    confidenceNote: draft.confidenceNote,
+    nameEn: draft.nameEn ?? '',
+    nameBn: draft.nameBn ?? '',
+    idNumber: draft.idNumber ?? '',
+    pinNumber: draft.pinNumber ?? '',
+    dateOfBirth: draft.dateOfBirth ?? '',
+    fatherNameBn: draft.fatherNameBn ?? '',
+    fatherNameEn: draft.fatherNameEn ?? '',
+    motherNameBn: draft.motherNameBn ?? '',
+    motherNameEn: draft.motherNameEn ?? '',
+    spouseNameBn: draft.spouseNameBn ?? '',
+    confidenceNote: draft.confidenceNote ?? '',
     id:
       existingId ??
-      `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      `${Date.now()}-${indexSeed}-${Math.random().toString(36).slice(2, 7)}`,
     savedAt: sharedSavedAt ?? new Date().toISOString(),
     householdCode: householdCode.trim(),
     familyGroupId: sharedGroupId ?? familyGroupId,
-    relationship: draft.relationship,
-    mobile: draft.mobile.trim(),
-    notes: draft.notes.trim(),
+    relationship: draft.relationship || 'Other',
+    mobile: (draft.mobile ?? '').trim(),
+    notes: (draft.notes ?? '').trim(),
   });
+
+  const persistPhotosForFamily = (
+    groupKey: string,
+    aliasKeysToRemove: string[] = []
+  ) => {
+    const entry: PersistedPortalPhotos = {
+      passport: passportPhoto,
+      home: homePhoto,
+    };
+    const hasAny = Boolean(entry.passport || entry.home);
+
+    setSavedFamilyPhotos((prev) => {
+      const next = { ...prev };
+      for (const oldKey of aliasKeysToRemove) {
+        if (oldKey && oldKey !== groupKey) {
+          delete next[oldKey];
+        }
+      }
+      if (hasAny) {
+        next[groupKey] = entry;
+      } else {
+        delete next[groupKey];
+      }
+      return next;
+    });
+
+    void saveSavedFamilyPhotos(groupKey, entry, aliasKeysToRemove);
+  };
 
   const handleSaveMember = (
     draft: FamilyMemberDraft,
@@ -945,6 +987,14 @@ export default function App() {
         m.localId === draft.localId ? { ...m, savedRecordId: rec.id } : m
       )
     );
+
+    const groupKey = getHouseholdGroupKey(rec);
+    const oldKeys: string[] = [];
+    if (existing) oldKeys.push(getHouseholdGroupKey(existing));
+    if (rec.familyGroupId) oldKeys.push(`fg:${rec.familyGroupId}`);
+    if (passportPhoto || homePhoto || existing) {
+      persistPhotosForFamily(groupKey, oldKeys);
+    }
   };
 
   const handleSaveWholeFamily = () => {
@@ -957,7 +1007,8 @@ export default function App() {
     const newRecords: CensusRecord[] = [];
     const linkedIdByLocalId = new Map<string, string>();
 
-    for (const m of members) {
+    for (let idx = 0; idx < members.length; idx++) {
+      const m = members[idx];
       const hasExisting = Boolean(
         m.savedRecordId && existingIds.has(m.savedRecordId)
       );
@@ -965,7 +1016,8 @@ export default function App() {
         m,
         sharedSavedAt,
         sharedGroupId,
-        hasExisting ? m.savedRecordId : undefined
+        hasExisting ? m.savedRecordId : undefined,
+        idx
       );
       linkedIdByLocalId.set(m.localId, rec.id);
       if (hasExisting) {
@@ -988,21 +1040,48 @@ export default function App() {
         savedRecordId: linkedIdByLocalId.get(m.localId) ?? m.savedRecordId,
       }))
     );
+
+    const groupKey = getHouseholdGroupKey({
+      householdCode: householdCode.trim(),
+      familyGroupId: sharedGroupId,
+      savedAt: sharedSavedAt,
+    });
+    const oldKeys = [`fg:${sharedGroupId}`];
+    for (const prevRec of records) {
+      if (
+        prevRec.familyGroupId === sharedGroupId ||
+        updatedByExistingId.has(prevRec.id)
+      ) {
+        oldKeys.push(getHouseholdGroupKey(prevRec));
+      }
+    }
+    persistPhotosForFamily(groupKey, oldKeys);
   };
 
-  const handleLoadRecord = (rec: CensusRecord) => {
+  const handleLoadRecord = (
+    rec: CensusRecord,
+    photos?: PersistedPortalPhotos
+  ) => {
     const draft = censusRecordToDraft(rec);
+    portalPhotosTouchedRef.current = true;
     setMembers([draft]);
     setActiveMemberId(draft.localId);
     setHouseholdCode(rec.householdCode || '');
     setFamilyGroupId(rec.familyGroupId || createFamilyGroupId());
+    setPassportPhoto(photos?.passport ?? null);
+    setHomePhoto(photos?.home ?? null);
+    setCropModalTarget(null);
     setError(null);
     setActiveView('scan');
   };
 
-  const handleLoadFamily = (familyRecords: CensusRecord[]) => {
+  const handleLoadFamily = (
+    familyRecords: CensusRecord[],
+    photos?: PersistedPortalPhotos
+  ) => {
     if (familyRecords.length === 0) return;
     const drafts = familyRecords.map((rec) => censusRecordToDraft(rec));
+    portalPhotosTouchedRef.current = true;
     setMembers(drafts);
     setActiveMemberId(drafts[0].localId);
     setHouseholdCode(
@@ -1013,6 +1092,9 @@ export default function App() {
       familyRecords.find((r) => r.familyGroupId)?.familyGroupId ||
         createFamilyGroupId()
     );
+    setPassportPhoto(photos?.passport ?? null);
+    setHomePhoto(photos?.home ?? null);
+    setCropModalTarget(null);
     setError(null);
     setActiveView('scan');
   };
@@ -1026,7 +1108,7 @@ export default function App() {
     );
   };
 
-  const handleDeleteFamily = (ids: string[]) => {
+  const handleDeleteFamily = (ids: string[], photoKeys: string[]) => {
     const idSet = new Set(ids);
     setRecords((prev) => prev.filter((r) => !idSet.has(r.id)));
     setMembers((prev) =>
@@ -1036,10 +1118,22 @@ export default function App() {
           : m
       )
     );
+    if (photoKeys.length > 0) {
+      setSavedFamilyPhotos((prev) => {
+        const next = { ...prev };
+        for (const key of photoKeys) {
+          delete next[key];
+        }
+        return next;
+      });
+      void deleteSavedFamilyPhotos(photoKeys);
+    }
   };
 
   const handleClearAllRecords = () => {
     setRecords([]);
+    setSavedFamilyPhotos({});
+    void clearAllSavedFamilyPhotos();
     setMembers((prev) =>
       prev.map((m) =>
         m.savedRecordId ? { ...m, savedRecordId: undefined } : m
@@ -1250,6 +1344,7 @@ export default function App() {
           <HouseholdList
             lang={lang}
             records={records}
+            savedFamilyPhotos={savedFamilyPhotos}
             onLoadRecord={handleLoadRecord}
             onLoadFamily={handleLoadFamily}
             onDeleteRecord={handleDeleteRecord}

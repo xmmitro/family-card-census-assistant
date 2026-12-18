@@ -12,20 +12,30 @@ import {
 import { CensusRecord, RelationshipType, UiLanguage } from '../types';
 import { getText } from '../i18n';
 import {
+  getHouseholdGroupKey,
+  PersistedPortalPhotos,
+} from '../utils/draftStorage';
+import {
   buildTsvRow,
   copyToClipboard,
   downloadCensusCsv,
   formatDobVariants,
   toEnglishDigits,
 } from '../utils/formatters';
+import {
+  formatBytesKb,
+  sanitizeDownloadBaseName,
+  triggerImageDownload,
+} from '../utils/photoExport';
 
 interface HouseholdListProps {
   lang: UiLanguage;
   records: CensusRecord[];
-  onLoadRecord: (record: CensusRecord) => void;
-  onLoadFamily: (records: CensusRecord[]) => void;
+  savedFamilyPhotos: Record<string, PersistedPortalPhotos>;
+  onLoadRecord: (record: CensusRecord, photos?: PersistedPortalPhotos) => void;
+  onLoadFamily: (records: CensusRecord[], photos?: PersistedPortalPhotos) => void;
   onDeleteRecord: (id: string) => void;
-  onDeleteFamily: (ids: string[]) => void;
+  onDeleteFamily: (ids: string[], photoKeys: string[]) => void;
   onClearAll: () => void;
   onGoToScan: () => void;
 }
@@ -51,11 +61,7 @@ function groupRecordsByHousehold(records: CensusRecord[]): HouseholdGroup[] {
 
   for (const rec of records) {
     const code = (rec.householdCode ?? '').trim();
-    const key = code
-      ? `hh:${code.toLowerCase()}`
-      : rec.familyGroupId
-        ? `fg:${rec.familyGroupId}`
-        : `ts:${rec.savedAt}`;
+    const key = getHouseholdGroupKey(rec);
 
     const existing = map.get(key);
     if (existing) {
@@ -108,6 +114,7 @@ function formatSavedTime(iso: string, lang: UiLanguage): string {
 export const HouseholdList: React.FC<HouseholdListProps> = ({
   lang,
   records,
+  savedFamilyPhotos,
   onLoadRecord,
   onLoadFamily,
   onDeleteRecord,
@@ -281,6 +288,20 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
             const isGroupTsvCopied = copiedGroupKey === group.key;
             const isConfirmingDelete = confirmDeleteGroupKey === group.key;
             const savedStamp = formatSavedTime(group.latestSavedAt, lang);
+            const candidatePhotoKeys = Array.from(
+              new Set([
+                group.key,
+                ...group.members
+                  .map((m) => (m.familyGroupId ? `fg:${m.familyGroupId}` : ''))
+                  .filter(Boolean),
+              ])
+            );
+            const groupPhotos = candidatePhotoKeys
+              .map((k) => savedFamilyPhotos[k])
+              .find((p) => Boolean(p && (p.passport || p.home)));
+            const photoBaseName = sanitizeDownloadBaseName(
+              leadMember?.nameEn || group.householdCode || 'family_card'
+            );
 
             return (
               <article
@@ -323,7 +344,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => onLoadFamily(group.members)}
+                      onClick={() => onLoadFamily(group.members, groupPhotos)}
                       className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                     >
                       <FolderOpen className="w-4 h-4" />
@@ -356,7 +377,10 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            onDeleteFamily(group.members.map((m) => m.id));
+                            onDeleteFamily(
+                              group.members.map((m) => m.id),
+                              candidatePhotoKeys
+                            );
                             setConfirmDeleteGroupKey(null);
                           }}
                           className="min-h-[44px] px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
@@ -376,7 +400,10 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                         type="button"
                         onClick={() => {
                           if (group.members.length === 1) {
-                            onDeleteRecord(group.members[0].id);
+                            onDeleteFamily(
+                              [group.members[0].id],
+                              candidatePhotoKeys
+                            );
                           } else {
                             setConfirmDeleteGroupKey(group.key);
                           }
@@ -391,6 +418,83 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                     )}
                   </div>
                 </div>
+
+                {/* Saved Portal Photos Strip */}
+                {groupPhotos && (groupPhotos.passport || groupPhotos.home) && (
+                  <div className="px-4 py-3 bg-emerald-50/40 border-b border-slate-200 flex flex-wrap items-center gap-3">
+                    {groupPhotos.passport && (
+                      <div className="flex items-center gap-2.5 bg-white border border-slate-200 rounded-xl p-2 pr-3">
+                        <img
+                          src={groupPhotos.passport.dataUrl}
+                          alt="Saved passport"
+                          className="w-10 h-12 rounded object-cover border border-slate-200 bg-slate-50 shrink-0"
+                        />
+                        <div className="text-xs">
+                          <div className="font-semibold text-slate-800">
+                            {lang === 'bn' ? 'পাসপোর্ট ছবি' : 'Passport'}
+                          </div>
+                          <div className="text-slate-500 font-mono tabular-nums">
+                            {formatBytesKb(groupPhotos.passport.bytes)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerImageDownload(
+                              groupPhotos.passport!.dataUrl,
+                              `${photoBaseName}_passport.jpg`
+                            )
+                          }
+                          aria-label={
+                            lang === 'bn'
+                              ? 'পাসপোর্ট ছবি ডাউনলোড'
+                              : 'Download passport photo'
+                          }
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {groupPhotos.home && (
+                      <div className="flex items-center gap-2.5 bg-white border border-slate-200 rounded-xl p-2 pr-3">
+                        <img
+                          src={groupPhotos.home.dataUrl}
+                          alt="Saved home"
+                          className="w-14 h-12 rounded object-cover border border-slate-200 bg-slate-50 shrink-0"
+                        />
+                        <div className="text-xs">
+                          <div className="font-semibold text-slate-800">
+                            {lang === 'bn' ? 'বাড়ির ছবি' : 'Home Photo'}
+                          </div>
+                          <div className="text-slate-500 font-mono tabular-nums">
+                            {formatBytesKb(groupPhotos.home.bytes)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerImageDownload(
+                              groupPhotos.home!.dataUrl,
+                              `${photoBaseName}_home.jpg`
+                            )
+                          }
+                          aria-label={
+                            lang === 'bn'
+                              ? 'বাড়ির ছবি ডাউনলোড'
+                              : 'Download home photo'
+                          }
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Member Rows */}
                 <div className="divide-y divide-slate-200 px-4">
@@ -458,7 +562,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                           {group.members.length > 1 && (
                             <button
                               type="button"
-                              onClick={() => onLoadRecord(rec)}
+                              onClick={() => onLoadRecord(rec, groupPhotos)}
                               className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                             >
                               <FolderOpen className="w-3.5 h-3.5" />

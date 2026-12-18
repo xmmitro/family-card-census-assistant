@@ -1,4 +1,5 @@
 import {
+  CensusRecord,
   CroppedPortalPhoto,
   FamilyMemberDraft,
   ImageSlot,
@@ -22,9 +23,20 @@ export interface PersistedActiveDraft {
 
 const ACTIVE_DRAFT_KEY = 'familycard_active_draft_v1';
 const IDB_NAME = 'familycard_draft_db';
+const IDB_VERSION = 2;
 const IDB_STORE = 'drafts';
+const IDB_FAMILY_PHOTOS_STORE = 'family_photos';
 const IDB_IMAGES_KEY = 'active_images_v1';
 const IDB_PORTAL_PHOTOS_KEY = 'active_portal_photos_v1';
+
+export function getHouseholdGroupKey(
+  rec: Pick<CensusRecord, 'householdCode' | 'familyGroupId' | 'savedAt'>
+): string {
+  const code = (rec.householdCode ?? '').trim();
+  if (code) return `hh:${code.toLowerCase()}`;
+  if (rec.familyGroupId) return `fg:${rec.familyGroupId}`;
+  return `ts:${rec.savedAt}`;
+}
 
 export function loadActiveDraftSync(): PersistedActiveDraft | null {
   try {
@@ -88,11 +100,14 @@ function openDraftDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
     try {
-      const req = indexedDB.open(IDB_NAME, 1);
+      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(IDB_STORE)) {
           db.createObjectStore(IDB_STORE);
+        }
+        if (!db.objectStoreNames.contains(IDB_FAMILY_PHOTOS_STORE)) {
+          db.createObjectStore(IDB_FAMILY_PHOTOS_STORE);
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -211,6 +226,126 @@ export async function savePortalPhotos(
       } else {
         store.put(photos, IDB_PORTAL_PHOTOS_KEY);
       }
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+export async function loadAllSavedFamilyPhotos(): Promise<
+  Record<string, PersistedPortalPhotos>
+> {
+  const db = await openDraftDb();
+  if (!db) return {};
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_FAMILY_PHOTOS_STORE, 'readonly');
+      const store = tx.objectStore(IDB_FAMILY_PHOTOS_STORE);
+      const out: Record<string, PersistedPortalPhotos> = {};
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          const val = cursor.value as Partial<PersistedPortalPhotos> | undefined;
+          const passport = val?.passport?.dataUrl ? val.passport : null;
+          const home = val?.home?.dataUrl ? val.home : null;
+          if (passport || home) {
+            out[String(cursor.key)] = { passport, home };
+          }
+          cursor.continue();
+        } else {
+          resolve(out);
+        }
+      };
+      req.onerror = () => resolve({});
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    } catch {
+      db.close();
+      resolve({});
+    }
+  });
+}
+
+export async function saveSavedFamilyPhotos(
+  groupKey: string,
+  photos: PersistedPortalPhotos,
+  keysToRemove: string[] = []
+): Promise<void> {
+  const db = await openDraftDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_FAMILY_PHOTOS_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_FAMILY_PHOTOS_STORE);
+      for (const oldKey of keysToRemove) {
+        if (oldKey && oldKey !== groupKey) {
+          store.delete(oldKey);
+        }
+      }
+      if (!photos.passport && !photos.home) {
+        store.delete(groupKey);
+      } else {
+        store.put(photos, groupKey);
+      }
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+export async function deleteSavedFamilyPhotos(keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  const db = await openDraftDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_FAMILY_PHOTOS_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_FAMILY_PHOTOS_STORE);
+      for (const key of keys) {
+        if (key) store.delete(key);
+      }
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+export async function clearAllSavedFamilyPhotos(): Promise<void> {
+  const db = await openDraftDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_FAMILY_PHOTOS_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_FAMILY_PHOTOS_STORE);
+      store.clear();
       tx.oncomplete = () => {
         db.close();
         resolve();

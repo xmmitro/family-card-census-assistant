@@ -930,8 +930,8 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                     <Check className="w-4 h-4" />
                     <span>
                       {batchFlash === 'updated_all'
-                        ? t.updatedSuccess
-                        : t.savedSuccess}
+                        ? `${t.updatedSuccess} (${members.length})`
+                        : `${t.savedSuccess} (${members.length})`}
                     </span>
                   </>
                 ) : (
@@ -963,7 +963,11 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                   <BookmarkPlus className="w-4 h-4" />
                 )}
                 <span>
-                  {activeMember.savedRecordId ? t.updateMember : t.saveMember}
+                  {activeMember.savedRecordId
+                    ? t.updateMember
+                    : lang === 'bn'
+                      ? 'শুধু ১ জন সেভ'
+                      : 'Save 1 Only'}
                 </span>
               </button>
             </>
