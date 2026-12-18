@@ -141,6 +141,8 @@ export default function App() {
     null
   );
   const [homePhoto, setHomePhoto] = useState<CroppedPortalPhoto | null>(null);
+  const [signaturePhoto, setSignaturePhoto] =
+    useState<CroppedPortalPhoto | null>(null);
   const [savedFamilyPhotos, setSavedFamilyPhotos] = useState<
     Record<string, PersistedPortalPhotos>
   >({});
@@ -234,6 +236,7 @@ export default function App() {
       if (!portalPhotosTouchedRef.current) {
         if (savedPortal.passport) setPassportPhoto(savedPortal.passport);
         if (savedPortal.home) setHomePhoto(savedPortal.home);
+        if (savedPortal.signature) setSignaturePhoto(savedPortal.signature);
       }
     });
     loadAllSavedFamilyPhotos().then((familyMap) => {
@@ -252,8 +255,12 @@ export default function App() {
 
   useEffect(() => {
     if (!portalPhotosHydratedRef.current) return;
-    savePortalPhotos({ passport: passportPhoto, home: homePhoto });
-  }, [passportPhoto, homePhoto]);
+    savePortalPhotos({
+      passport: passportPhoto,
+      home: homePhoto,
+      signature: signaturePhoto,
+    });
+  }, [passportPhoto, homePhoto, signaturePhoto]);
 
   const t = getText(lang);
 
@@ -264,6 +271,7 @@ export default function App() {
     setImages([]);
     setPassportPhoto(null);
     setHomePhoto(null);
+    setSignaturePhoto(null);
     setCropModalTarget(null);
     setRawText('');
     setMembers([]);
@@ -937,8 +945,9 @@ export default function App() {
     const entry: PersistedPortalPhotos = {
       passport: passportPhoto,
       home: homePhoto,
+      signature: signaturePhoto,
     };
-    const hasAny = Boolean(entry.passport || entry.home);
+    const hasAny = Boolean(entry.passport || entry.home || entry.signature);
 
     setSavedFamilyPhotos((prev) => {
       const next = { ...prev };
@@ -992,7 +1001,7 @@ export default function App() {
     const oldKeys: string[] = [];
     if (existing) oldKeys.push(getHouseholdGroupKey(existing));
     if (rec.familyGroupId) oldKeys.push(`fg:${rec.familyGroupId}`);
-    if (passportPhoto || homePhoto || existing) {
+    if (passportPhoto || homePhoto || signaturePhoto || existing) {
       persistPhotosForFamily(groupKey, oldKeys);
     }
   };
@@ -1070,6 +1079,7 @@ export default function App() {
     setFamilyGroupId(rec.familyGroupId || createFamilyGroupId());
     setPassportPhoto(photos?.passport ?? null);
     setHomePhoto(photos?.home ?? null);
+    setSignaturePhoto(photos?.signature ?? null);
     setCropModalTarget(null);
     setError(null);
     setActiveView('scan');
@@ -1094,6 +1104,7 @@ export default function App() {
     );
     setPassportPhoto(photos?.passport ?? null);
     setHomePhoto(photos?.home ?? null);
+    setSignaturePhoto(photos?.signature ?? null);
     setCropModalTarget(null);
     setError(null);
     setActiveView('scan');
@@ -1305,6 +1316,7 @@ export default function App() {
                 trayImages={images}
                 passportPhoto={passportPhoto}
                 homePhoto={homePhoto}
+                signaturePhoto={signaturePhoto}
                 suggestedBaseName={
                   members.find((m) => m.relationship === 'Head')?.nameEn ||
                   members[0]?.nameEn ||
@@ -1316,7 +1328,8 @@ export default function App() {
                 onClearPhoto={(kind) => {
                   portalPhotosTouchedRef.current = true;
                   if (kind === 'passport') setPassportPhoto(null);
-                  else setHomePhoto(null);
+                  else if (kind === 'home') setHomePhoto(null);
+                  else setSignaturePhoto(null);
                 }}
               />
             </div>
@@ -1369,8 +1382,10 @@ export default function App() {
             portalPhotosTouchedRef.current = true;
             if (result.kind === 'passport') {
               setPassportPhoto(result);
-            } else {
+            } else if (result.kind === 'home') {
               setHomePhoto(result);
+            } else {
+              setSignaturePhoto(result);
             }
             setCropModalTarget(null);
           }}

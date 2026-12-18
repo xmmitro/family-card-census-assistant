@@ -85,10 +85,10 @@ export async function cropAndCompressPortalPhoto(options: {
     baseW = desiredW;
     baseH = Math.round(desiredW / PASSPORT_ASPECT_RATIO);
   } else {
-    // Home photo preserves exact cropped aspect ratio, capped at 1400px max side
-    const maxHomeDim = 1400;
-    if (sw > maxHomeDim || sh > maxHomeDim) {
-      const scale = sw >= sh ? maxHomeDim / sw : maxHomeDim / sh;
+    // Home & Signature preserve exact cropped aspect ratio, capped cleanly
+    const maxSide = kind === 'signature' ? 800 : 1400;
+    if (sw > maxSide || sh > maxSide) {
+      const scale = sw >= sh ? maxSide / sw : maxSide / sh;
       baseW = Math.max(1, Math.round(sw * scale));
       baseH = Math.max(1, Math.round(sh * scale));
     } else {
@@ -109,8 +109,8 @@ export async function cropAndCompressPortalPhoto(options: {
   let finalH = baseH;
 
   for (let scaleAttempt = 0; scaleAttempt < 5; scaleAttempt++) {
-    const outW = Math.max(120, Math.round(baseW * scaleFactor));
-    const outH = Math.max(120, Math.round(baseH * scaleFactor));
+    const outW = Math.max(40, Math.round(baseW * scaleFactor));
+    const outH = Math.max(40, Math.round(baseH * scaleFactor));
     canvas.width = outW;
     canvas.height = outH;
     ctx.fillStyle = '#ffffff';

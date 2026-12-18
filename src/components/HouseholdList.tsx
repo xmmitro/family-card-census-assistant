@@ -298,7 +298,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
             );
             const groupPhotos = candidatePhotoKeys
               .map((k) => savedFamilyPhotos[k])
-              .find((p) => Boolean(p && (p.passport || p.home)));
+              .find((p) => Boolean(p && (p.passport || p.home || p.signature)));
             const photoBaseName = sanitizeDownloadBaseName(
               leadMember?.nameEn || group.householdCode || 'family_card'
             );
@@ -420,8 +420,11 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                 </div>
 
                 {/* Saved Portal Photos Strip */}
-                {groupPhotos && (groupPhotos.passport || groupPhotos.home) && (
-                  <div className="px-4 py-3 bg-emerald-50/40 border-b border-slate-200 flex flex-wrap items-center gap-3">
+                {groupPhotos &&
+                  (groupPhotos.passport ||
+                    groupPhotos.home ||
+                    groupPhotos.signature) && (
+                    <div className="px-4 py-3 bg-emerald-50/40 border-b border-slate-200 flex flex-wrap items-center gap-3">
                     {groupPhotos.passport && (
                       <div className="flex items-center gap-2.5 bg-white border border-slate-200 rounded-xl p-2 pr-3">
                         <img
@@ -485,6 +488,42 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                             lang === 'bn'
                               ? 'বাড়ির ছবি ডাউনলোড'
                               : 'Download home photo'
+                          }
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {groupPhotos.signature && (
+                      <div className="flex items-center gap-2.5 bg-white border border-slate-200 rounded-xl p-2 pr-3">
+                        <img
+                          src={groupPhotos.signature.dataUrl}
+                          alt="Saved signature"
+                          className="w-20 h-12 rounded object-contain border border-slate-200 bg-white shrink-0"
+                        />
+                        <div className="text-xs">
+                          <div className="font-semibold text-slate-800">
+                            {lang === 'bn' ? 'স্বাক্ষর' : 'Signature'}
+                          </div>
+                          <div className="text-slate-500 font-mono tabular-nums">
+                            {formatBytesKb(groupPhotos.signature.bytes)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerImageDownload(
+                              groupPhotos.signature!.dataUrl,
+                              `${photoBaseName}_signature.jpg`
+                            )
+                          }
+                          aria-label={
+                            lang === 'bn'
+                              ? 'স্বাক্ষর ডাউনলোড'
+                              : 'Download signature'
                           }
                           className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
                         >

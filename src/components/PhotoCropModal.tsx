@@ -49,7 +49,12 @@ interface DragSession {
   imgAspect: number;
 }
 
-const SIZE_OPTIONS_KB = [100, 200, 300] as const;
+const PHOTO_SIZE_OPTIONS_KB = [100, 200, 300] as const;
+const SIGNATURE_SIZE_OPTIONS_KB = [60, 100, 200] as const;
+
+function getDefaultMaxKb(kind: PortalPhotoKind): number {
+  return kind === 'signature' ? 100 : Math.round(DEFAULT_MAX_PORTAL_BYTES / 1024);
+}
 
 function buildDefaultCrop(
   kind: PortalPhotoKind,
@@ -57,6 +62,9 @@ function buildDefaultCrop(
 ): CropBoxNormalized {
   if (kind === 'home') {
     return { x: 0, y: 0, width: 1, height: 1 };
+  }
+  if (kind === 'signature') {
+    return { x: 0.12, y: 0.32, width: 0.76, height: 0.36 };
   }
 
   // Passport: centered 35:45 box covering ~70% height or ~80% width
@@ -99,9 +107,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
     width: 1,
     height: 1,
   });
-  const [maxKb, setMaxKb] = useState<number>(
-    Math.round(DEFAULT_MAX_PORTAL_BYTES / 1024)
-  );
+  const [maxKb, setMaxKb] = useState<number>(() => getDefaultMaxKb(kind));
   const [isProcessing, setIsProcessing] = useState(false);
   const [isRotating, setIsRotating] = useState(false);
   const [cropError, setCropError] = useState<string | null>(null);
@@ -109,6 +115,10 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
   const stageRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragSession | null>(null);
   const hasInitializedCropRef = useRef(false);
+
+  useEffect(() => {
+    setMaxKb(getDefaultMaxKb(kind));
+  }, [kind]);
 
   useEffect(() => {
     hasInitializedCropRef.current = false;
@@ -187,7 +197,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
     const dx = (e.clientX - session.startClientX) / session.stageW;
     const dy = (e.clientY - session.startClientY) / session.stageH;
     const sb = session.startBox;
-    const minSize = 0.08;
+    const minSize = kind === 'signature' ? 0.04 : 0.08;
 
     if (session.handle === 'move') {
       const nextX = Math.max(0, Math.min(1 - sb.width, sb.x + dx));
@@ -303,20 +313,40 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
 
   const approxCropW = Math.max(1, Math.round(crop.width * naturalSize.w));
   const approxCropH = Math.max(1, Math.round(crop.height * naturalSize.h));
+  const sizeOptions =
+    kind === 'signature' ? SIGNATURE_SIZE_OPTIONS_KB : PHOTO_SIZE_OPTIONS_KB;
+
+  const modalTitle =
+    kind === 'passport'
+      ? isBn
+        ? 'পাসপোর্ট ছবি ক্রপ (৩৫×৪৫)'
+        : 'Crop Passport Photo (35:45)'
+      : kind === 'signature'
+        ? isBn
+          ? 'স্বাক্ষর ক্রপ ও কম্প্রেস'
+          : 'Crop Signature'
+        : isBn
+          ? 'বাড়ির ছবি ক্রপ ও কম্প্রেস'
+          : 'Prepare Home Photo';
+
+  const modalSubtitle =
+    kind === 'passport'
+      ? isBn
+        ? 'মুখ ও কাঁধ মাঝখানে রেখে ফ্রেম টানুন। স্বয়ংক্রিয়ভাবে ২০০ কেবি-র নিচে কম্প্রেস হবে।'
+        : 'Drag corners to frame face & shoulders. Compresses automatically under target KB.'
+      : kind === 'signature'
+        ? isBn
+          ? 'কোণা বা ধার টেনে স্বাক্ষরের অংশটুকু বাছাই করুন। স্বয়ংক্রিয়ভাবে লক্ষ্যমাত্রার নিচে কম্প্রেস হবে।'
+          : 'Drag corners or edges to frame the signature. Compresses automatically under target KB.'
+        : isBn
+          ? 'পুরো ছবি রাখতে সরাসরি সেভ করুন, অথবা বর্ডার কাটতে কোণা টেনে ক্রপ করুন।'
+          : 'Keep full image as-is or drag edges to trim margins. Compresses under target KB.';
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={
-        kind === 'passport'
-          ? isBn
-            ? 'পাসপোর্ট সাইজ ক্রপ'
-            : 'Crop Passport Photo'
-          : isBn
-            ? 'বাড়ির ছবি ক্রপ ও কম্প্রেস'
-            : 'Crop & Compress Home Photo'
-      }
+      aria-label={modalTitle}
       onClick={() => {
         if (!isProcessing) onClose();
       }}
@@ -330,22 +360,10 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base sm:text-lg font-semibold text-slate-900">
-              {kind === 'passport'
-                ? isBn
-                  ? 'পাসপোর্ট ছবি ক্রপ (৩৫×৪৫)'
-                  : 'Crop Passport Photo (35:45)'
-                : isBn
-                  ? 'বাড়ির ছবি ক্রপ ও কম্প্রেস'
-                  : 'Prepare Home Photo'}
+              {modalTitle}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-              {kind === 'passport'
-                ? isBn
-                  ? 'মুখ ও কাঁধ মাঝখানে রেখে ফ্রেম টানুন। স্বয়ংক্রিয়ভাবে ২০০ কেবি-র নিচে কম্প্রেস হবে।'
-                  : 'Drag corners to frame face & shoulders. Compresses automatically under target KB.'
-                : isBn
-                  ? 'পুরো ছবি রাখতে সরাসরি সেভ করুন, অথবা বর্ডার কাটতে কোণা টেনে ক্রপ করুন।'
-                  : 'Keep full image as-is or drag edges to trim margins. Compresses under target KB.'}
+              {modalSubtitle}
             </p>
           </div>
 
@@ -410,11 +428,13 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
               }}
               className="absolute border-2 border-emerald-400 cursor-move touch-none"
             >
-              {/* Subtle rule-of-thirds / passport head guide */}
+              {/* Subtle guide overlay */}
               {kind === 'passport' ? (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                   <div className="w-[54%] h-[58%] -mt-[8%] rounded-full border border-dashed border-white/60" />
                 </div>
+              ) : kind === 'signature' ? (
+                <div className="pointer-events-none absolute inset-x-3 bottom-[26%] border-b border-dashed border-white/45" />
               ) : (
                 <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3">
                   <div className="border-r border-b border-white/25" />
@@ -447,8 +467,8 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
                 </div>
               ))}
 
-              {/* 4 Edge Handles in Free/Home mode */}
-              {kind === 'home' &&
+              {/* 4 Edge Handles in Free mode (Home & Signature) */}
+              {(kind === 'home' || kind === 'signature') &&
                 (
                   [
                     {
@@ -507,7 +527,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
               aria-label="Maximum file size"
               className="inline-flex items-center p-1 bg-slate-100 rounded-xl"
             >
-              {SIZE_OPTIONS_KB.map((kb) => (
+              {sizeOptions.map((kb) => (
                 <button
                   key={kb}
                   type="button"

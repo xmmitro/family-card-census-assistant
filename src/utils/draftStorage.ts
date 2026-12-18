@@ -10,6 +10,7 @@ export type PersistedImageSlot = ImageSlot;
 export interface PersistedPortalPhotos {
   passport: CroppedPortalPhoto | null;
   home: CroppedPortalPhoto | null;
+  signature?: CroppedPortalPhoto | null;
 }
 
 export interface PersistedActiveDraft {
@@ -189,7 +190,7 @@ export async function saveDraftImages(
 
 export async function loadPortalPhotos(): Promise<PersistedPortalPhotos> {
   const db = await openDraftDb();
-  if (!db) return { passport: null, home: null };
+  if (!db) return { passport: null, home: null, signature: null };
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(IDB_STORE, 'readonly');
@@ -200,14 +201,15 @@ export async function loadPortalPhotos(): Promise<PersistedPortalPhotos> {
         resolve({
           passport: raw?.passport?.dataUrl ? raw.passport : null,
           home: raw?.home?.dataUrl ? raw.home : null,
+          signature: raw?.signature?.dataUrl ? raw.signature : null,
         });
       };
-      req.onerror = () => resolve({ passport: null, home: null });
+      req.onerror = () => resolve({ passport: null, home: null, signature: null });
       tx.oncomplete = () => db.close();
       tx.onerror = () => db.close();
     } catch {
       db.close();
-      resolve({ passport: null, home: null });
+      resolve({ passport: null, home: null, signature: null });
     }
   });
 }
@@ -221,7 +223,7 @@ export async function savePortalPhotos(
     try {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
-      if (!photos.passport && !photos.home) {
+      if (!photos.passport && !photos.home && !photos.signature) {
         store.delete(IDB_PORTAL_PHOTOS_KEY);
       } else {
         store.put(photos, IDB_PORTAL_PHOTOS_KEY);
@@ -258,8 +260,9 @@ export async function loadAllSavedFamilyPhotos(): Promise<
           const val = cursor.value as Partial<PersistedPortalPhotos> | undefined;
           const passport = val?.passport?.dataUrl ? val.passport : null;
           const home = val?.home?.dataUrl ? val.home : null;
-          if (passport || home) {
-            out[String(cursor.key)] = { passport, home };
+          const signature = val?.signature?.dataUrl ? val.signature : null;
+          if (passport || home || signature) {
+            out[String(cursor.key)] = { passport, home, signature };
           }
           cursor.continue();
         } else {
@@ -292,7 +295,7 @@ export async function saveSavedFamilyPhotos(
           store.delete(oldKey);
         }
       }
-      if (!photos.passport && !photos.home) {
+      if (!photos.passport && !photos.home && !photos.signature) {
         store.delete(groupKey);
       } else {
         store.put(photos, groupKey);

@@ -76,7 +76,7 @@ export interface ScanProgress {
   photoStatuses?: PhotoScanState[];
 }
 
-export type PortalPhotoKind = 'passport' | 'home';
+export type PortalPhotoKind = 'passport' | 'home' | 'signature';
 
 export interface CroppedPortalPhoto {
   kind: PortalPhotoKind;

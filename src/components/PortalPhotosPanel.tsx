@@ -5,6 +5,7 @@ import {
   Download,
   Home,
   ImagePlus,
+  PenTool,
   Trash2,
   UserSquare2,
   X,
@@ -26,6 +27,7 @@ interface PortalPhotosPanelProps {
   trayImages: ImageSlot[];
   passportPhoto: CroppedPortalPhoto | null;
   homePhoto: CroppedPortalPhoto | null;
+  signaturePhoto: CroppedPortalPhoto | null;
   suggestedBaseName: string;
   onOpenCropFromTray: (kind: PortalPhotoKind, imageId: string) => void;
   onUploadDirectFile: (kind: PortalPhotoKind, file: File) => void;
@@ -37,6 +39,7 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
   trayImages,
   passportPhoto,
   homePhoto,
+  signaturePhoto,
   suggestedBaseName,
   onOpenCropFromTray,
   onUploadDirectFile,
@@ -46,22 +49,34 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
   const [pickingKind, setPickingKind] = useState<PortalPhotoKind | null>(null);
   const passportFileRef = useRef<HTMLInputElement>(null);
   const homeFileRef = useRef<HTMLInputElement>(null);
+  const signatureFileRef = useRef<HTMLInputElement>(null);
 
   const baseName = sanitizeDownloadBaseName(suggestedBaseName);
+  const readyPhotos = [passportPhoto, homePhoto, signaturePhoto].filter(
+    (p): p is CroppedPortalPhoto => Boolean(p)
+  );
 
   const handleDownload = (photo: CroppedPortalPhoto) => {
-    const suffix = photo.kind === 'passport' ? 'passport' : 'home';
-    triggerImageDownload(photo.dataUrl, `${baseName}_${suffix}.jpg`);
+    triggerImageDownload(photo.dataUrl, `${baseName}_${photo.kind}.jpg`);
   };
 
-  const handleDownloadBoth = () => {
-    if (passportPhoto) {
-      triggerImageDownload(passportPhoto.dataUrl, `${baseName}_passport.jpg`);
-    }
-    if (homePhoto) {
-      setTimeout(() => {
-        triggerImageDownload(homePhoto.dataUrl, `${baseName}_home.jpg`);
-      }, 150);
+  const handleDownloadAll = () => {
+    readyPhotos.forEach((photo, idx) => {
+      if (idx === 0) {
+        handleDownload(photo);
+      } else {
+        setTimeout(() => handleDownload(photo), idx * 150);
+      }
+    });
+  };
+
+  const triggerDirectFileInput = (kind: PortalPhotoKind) => {
+    if (kind === 'passport') {
+      passportFileRef.current?.click();
+    } else if (kind === 'home') {
+      homeFileRef.current?.click();
+    } else {
+      signatureFileRef.current?.click();
     }
   };
 
@@ -74,29 +89,34 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
       setPickingKind(kind);
       return;
     }
-    if (kind === 'passport') {
-      passportFileRef.current?.click();
-    } else {
-      homeFileRef.current?.click();
-    }
+    triggerDirectFileInput(kind);
   };
 
   const renderSlot = (kind: PortalPhotoKind, photo: CroppedPortalPhoto | null) => {
     const isPassport = kind === 'passport';
+    const isSignature = kind === 'signature';
     const title = isPassport
       ? isBn
         ? 'পাসপোর্ট ছবি'
         : 'Passport Photo'
-      : isBn
-        ? 'বাড়ির ছবি'
-        : 'Home Photo';
+      : isSignature
+        ? isBn
+          ? 'স্বাক্ষর'
+          : 'Signature'
+        : isBn
+          ? 'বাড়ির ছবি'
+          : 'Home Photo';
     const subtitle = isPassport
       ? isBn
         ? '৩৫:৪৫ ক্রপ · ≤২০০ KB'
         : '35:45 crop · ≤200 KB'
-      : isBn
-        ? 'মূল অনুপাত · ≤২০০ KB'
-        : 'As-is / trimmed · ≤200 KB';
+      : isSignature
+        ? isBn
+          ? 'ফ্রি ক্রপ · ≤১০০ KB'
+          : 'Free crop · ≤100 KB'
+        : isBn
+          ? 'মূল অনুপাত · ≤২০০ KB'
+          : 'As-is / trimmed · ≤200 KB';
 
     const existingSourceAvailable = Boolean(
       photo?.sourceImageId &&
@@ -104,12 +124,18 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
     );
 
     return (
-      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col gap-3">
+      <div
+        className={`rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col gap-3 ${
+          isSignature ? 'sm:col-span-2' : ''
+        }`}
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
               {isPassport ? (
                 <UserSquare2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              ) : isSignature ? (
+                <PenTool className="w-4 h-4 text-emerald-700 shrink-0" />
               ) : (
                 <Home className="w-4 h-4 text-emerald-700 shrink-0" />
               )}
@@ -136,7 +162,11 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
 
         {photo ? (
           <>
-            <div className="rounded-lg border border-slate-200 bg-white p-1.5 flex items-center justify-center h-36 overflow-hidden">
+            <div
+              className={`rounded-lg border border-slate-200 bg-white p-1.5 flex items-center justify-center overflow-hidden ${
+                isSignature ? 'h-24' : 'h-36'
+              }`}
+            >
               <img
                 src={photo.dataUrl}
                 alt={title}
@@ -183,7 +213,11 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
           </>
         ) : (
           <div className="flex flex-col gap-2">
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white/80 h-28 flex flex-col items-center justify-center text-center px-3">
+            <div
+              className={`rounded-lg border border-dashed border-slate-300 bg-white/80 flex flex-col items-center justify-center text-center px-3 ${
+                isSignature ? 'h-20' : 'h-28'
+              }`}
+            >
               <p className="text-xs text-slate-500 leading-relaxed">
                 {trayImages.length > 0
                   ? isBn
@@ -211,11 +245,7 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
 
               <button
                 type="button"
-                onClick={() =>
-                  isPassport
-                    ? passportFileRef.current?.click()
-                    : homeFileRef.current?.click()
-                }
+                onClick={() => triggerDirectFileInput(kind)}
                 className={`${
                   trayImages.length > 0 ? '' : 'flex-1'
                 } min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer`}
@@ -241,19 +271,23 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             {isBn
-              ? 'ফ্যামিলি কার্ড শুমারি পোর্টালে আপলোডের জন্য পাসপোর্ট ও বাড়ির ছবি ক্রপ ও কম্প্রেস করুন।'
-              : 'Manually crop Passport & Home photos from your PDF/photos — auto-compressed under 200 KB.'}
+              ? 'পাসপোর্ট, বাড়ির ছবি ও স্বাক্ষর ম্যানুয়ালি ক্রপ করুন — স্বয়ংক্রিয়ভাবে ২০০ KB-র নিচে কম্প্রেস হবে।'
+              : 'Manually crop Passport, Home & Signature from your PDF/photos — auto-compressed under 200 KB.'}
           </p>
         </div>
 
-        {passportPhoto && homePhoto && (
+        {readyPhotos.length >= 2 && (
           <button
             type="button"
-            onClick={handleDownloadBoth}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={handleDownloadAll}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{isBn ? 'দুইটি ডাউনলোড' : 'Download Both'}</span>
+            <span>
+              {isBn
+                ? `সবগুলো ডাউনলোড (${readyPhotos.length})`
+                : `Download All (${readyPhotos.length})`}
+            </span>
           </button>
         )}
       </div>
@@ -261,6 +295,7 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {renderSlot('passport', passportPhoto)}
         {renderSlot('home', homePhoto)}
+        {renderSlot('signature', signaturePhoto)}
       </div>
 
       <input
@@ -285,6 +320,17 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
           e.target.value = '';
         }}
       />
+      <input
+        ref={signatureFileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onUploadDirectFile('signature', f);
+          e.target.value = '';
+        }}
+      />
 
       {/* Quick Tray Page Picker Modal */}
       {pickingKind && (
@@ -305,9 +351,13 @@ export const PortalPhotosPanel: React.FC<PortalPhotosPanelProps> = ({
                     ? isBn
                       ? 'পাসপোর্ট ছবির জন্য পৃষ্ঠা বাছুন'
                       : 'Select page for Passport Photo'
-                    : isBn
-                      ? 'বাড়ির ছবির জন্য পৃষ্ঠা বাছুন'
-                      : 'Select page for Home Photo'}
+                    : pickingKind === 'signature'
+                      ? isBn
+                        ? 'স্বাক্ষরের জন্য পৃষ্ঠা বাছুন'
+                        : 'Select page for Signature'
+                      : isBn
+                        ? 'বাড়ির ছবির জন্য পৃষ্ঠা বাছুন'
+                        : 'Select page for Home Photo'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {isBn
