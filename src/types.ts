@@ -57,10 +57,34 @@ export interface CensusRecord extends ExtractedPerson {
 
 export type PhotoScanState = 'pending' | 'scanning' | 'done' | 'error';
 
+export interface ImageSlot {
+  id: string;
+  data: string;
+  cropSourceData?: string;
+  mimeType: string;
+  label?: string;
+  skipOcr?: boolean;
+  scanStatus?: PhotoScanState;
+  scanError?: string;
+}
+
 export interface ScanProgress {
   currentPhoto: number;
   totalPhotos: number;
   stage: 'scanning' | 'rotating';
   detectedCount: number;
   photoStatuses?: PhotoScanState[];
+}
+
+export type PortalPhotoKind = 'passport' | 'home';
+
+export interface CroppedPortalPhoto {
+  kind: PortalPhotoKind;
+  dataUrl: string;
+  bytes: number;
+  width: number;
+  height: number;
+  maxBytes: number;
+  sourceImageId?: string;
+  createdAt: string;
 }

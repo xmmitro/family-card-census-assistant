@@ -6,26 +6,31 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  EyeOff,
   FileText,
+  Home,
   ImagePlus,
   Loader2,
   Plus,
   RotateCcw,
   RotateCw,
   ScanLine,
+  UserSquare2,
   X,
 } from 'lucide-react';
-import { PhotoScanState, ScanProgress, UiLanguage } from '../types';
+import {
+  ImageSlot,
+  PortalPhotoKind,
+  ScanProgress,
+  UiLanguage,
+} from '../types';
 import { getText } from '../i18n';
-import { compressImageToDataUrl } from '../utils/formatters';
+import {
+  readImageWithCropSource,
+  renderPdfToImageSlots,
+} from '../utils/pdfProcessor';
 
-export interface ImageSlot {
-  id: string;
-  data: string;
-  mimeType: string;
-  scanStatus?: PhotoScanState;
-  scanError?: string;
-}
+export type { ImageSlot };
 
 interface CapturePanelProps {
   lang: UiLanguage;
@@ -36,6 +41,8 @@ interface CapturePanelProps {
   onAddImages: (newImages: ImageSlot[]) => void;
   onRemoveImage: (id: string) => void;
   onRotateImage: (id: string) => void;
+  onToggleSkipOcr: (id: string) => void;
+  onCropImageAs: (kind: PortalPhotoKind, id: string) => void;
   onRawTextChange: (text: string) => void;
   onExtract: (
     mode: 'replace' | 'append' | 'retry',
@@ -48,7 +55,7 @@ interface CapturePanelProps {
   error: string | null;
 }
 
-const MAX_IMAGES = 8;
+export const MAX_TRAY_IMAGES = 24;
 
 export const CapturePanel: React.FC<CapturePanelProps> = ({
   lang,
@@ -59,6 +66,8 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
   onAddImages,
   onRemoveImage,
   onRotateImage,
+  onToggleSkipOcr,
+  onCropImageAs,
   onRawTextChange,
   onExtract,
   onClearTray,
@@ -68,10 +77,17 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
   error,
 }) => {
   const t = getText(lang);
+  const isBn = lang === 'bn';
   const [inputMode, setInputMode] = useState<'photos' | 'text'>('photos');
   const [isLiveCameraOpen, setIsLiveCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [previewImageId, setPreviewImageId] = useState<string | null>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [pdfRenderState, setPdfRenderState] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [localFileError, setLocalFileError] = useState<string | null>(null);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -115,7 +131,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           setCameraError(
             err instanceof Error
               ? err.message
-              : 'Camera access blocked. Use Take Photo or Select Photos.'
+              : 'Camera access blocked. Use Take Photo or PDF / Photos.'
           );
         }
       }
@@ -155,34 +171,65 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
   }, [previewImage, previewIndex, images]);
 
   const handleFilePick = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const remainingSlots = Math.max(0, MAX_IMAGES - images.length);
+    if (!files || files.length === 0 || isExtracting) return;
+    setLocalFileError(null);
+
+    let remainingSlots = Math.max(0, MAX_TRAY_IMAGES - images.length);
     if (remainingSlots === 0) return;
 
-    const selected = Array.from(files).slice(0, remainingSlots);
-    const compressedList: ImageSlot[] = [];
+    const selected = Array.from(files);
+    const addedList: ImageSlot[] = [];
 
     for (const file of selected) {
-      try {
-        const compressed = await compressImageToDataUrl(file);
-        compressedList.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          data: compressed.data,
-          mimeType: compressed.mimeType,
-          scanStatus: 'pending',
-        });
-      } catch (err) {
-        console.error(err);
+      if (remainingSlots <= 0) break;
+      const isPdf =
+        file.type === 'application/pdf' ||
+        file.name.toLowerCase().endsWith('.pdf');
+
+      if (isPdf) {
+        try {
+          setPdfRenderState({ done: 0, total: 1 });
+          const pdfSlots = await renderPdfToImageSlots(
+            file,
+            remainingSlots,
+            (done, total) => setPdfRenderState({ done, total })
+          );
+          addedList.push(...pdfSlots);
+          remainingSlots = Math.max(0, remainingSlots - pdfSlots.length);
+        } catch (err) {
+          console.error(err);
+          setLocalFileError(
+            isBn
+              ? 'পিডিএফ ফাইলটি পড়া যায়নি। অনুগ্রহ করে পাসওয়ার্ডবিহীন পিডিএফ দিন।'
+              : 'Could not read PDF file. Please make sure it is a valid, unencrypted PDF.'
+          );
+        } finally {
+          setPdfRenderState(null);
+        }
+      } else {
+        try {
+          const loaded = await readImageWithCropSource(file);
+          addedList.push({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            data: loaded.data,
+            cropSourceData: loaded.cropSourceData,
+            mimeType: loaded.mimeType,
+            scanStatus: 'pending',
+          });
+          remainingSlots--;
+        } catch (err) {
+          console.error(err);
+        }
       }
     }
 
-    if (compressedList.length > 0) {
-      onAddImages(compressedList);
+    if (addedList.length > 0) {
+      onAddImages(addedList);
     }
   };
 
   const captureLiveFrame = () => {
-    if (!videoRef.current || images.length >= MAX_IMAGES) return;
+    if (!videoRef.current || images.length >= MAX_TRAY_IMAGES) return;
     const video = videoRef.current;
     let width = video.videoWidth || 1024;
     let height = video.videoHeight || 576;
@@ -202,31 +249,40 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, width, height);
-    const data = canvas.toDataURL('image/jpeg', 0.76);
+    const data = canvas.toDataURL('image/jpeg', 0.85);
     onAddImages([
       {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         data,
+        cropSourceData: data,
         mimeType: 'image/jpeg',
         scanStatus: 'pending',
       },
     ]);
-    if (images.length + 1 >= MAX_IMAGES) {
+    if (images.length + 1 >= MAX_TRAY_IMAGES) {
       setIsLiveCameraOpen(false);
     }
   };
 
+  const scannableImages = images.filter((img) => !img.skipOcr);
   const canExtract =
     !isExtracting &&
-    (inputMode === 'photos' ? images.length > 0 : rawText.trim().length > 0);
-  const doneCount = images.filter((img) => img.scanStatus === 'done').length;
-  const unfinishedCount = images.filter(
+    !pdfRenderState &&
+    (inputMode === 'photos'
+      ? scannableImages.length > 0
+      : rawText.trim().length > 0);
+  const doneCount = scannableImages.filter(
+    (img) => img.scanStatus === 'done'
+  ).length;
+  const unfinishedCount = scannableImages.filter(
     (img) => img.scanStatus !== 'done'
   ).length;
   const hasPartialProgress =
     inputMode === 'photos' && doneCount > 0 && unfinishedCount > 0;
   const allPhotosDone =
-    inputMode === 'photos' && images.length > 0 && unfinishedCount === 0;
+    inputMode === 'photos' &&
+    scannableImages.length > 0 &&
+    unfinishedCount === 0;
 
   return (
     <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-5">
@@ -316,13 +372,13 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               onClick={() => setIsLiveCameraOpen(false)}
               className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-medium text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
             >
-              {t.cancelCamera} ({images.length}/{MAX_IMAGES})
+              {t.cancelCamera} ({images.length}/{MAX_TRAY_IMAGES})
             </button>
             {!cameraError && (
               <button
                 type="button"
                 onClick={captureLiveFrame}
-                disabled={images.length >= MAX_IMAGES || isExtracting}
+                disabled={images.length >= MAX_TRAY_IMAGES || isExtracting}
                 className="min-h-[44px] px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:cursor-not-allowed text-white transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
@@ -334,11 +390,29 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
       )}
 
       {inputMode === 'photos' ? (
-        <div className="border border-dashed border-slate-300 rounded-xl p-4 bg-slate-50/70 flex flex-col gap-4">
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isExtracting) setIsDraggingOver(true);
+          }}
+          onDragLeave={() => setIsDraggingOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDraggingOver(false);
+            if (!isExtracting && e.dataTransfer.files?.length) {
+              handleFilePick(e.dataTransfer.files);
+            }
+          }}
+          className={`border border-dashed rounded-xl p-4 flex flex-col gap-4 transition-colors ${
+            isDraggingOver
+              ? 'border-emerald-600 bg-emerald-50/70'
+              : 'border-slate-300 bg-slate-50/70'
+          }`}
+        >
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-sm font-semibold text-slate-800 tabular-nums">
-                {t.photoTrayTitle} · {images.length}/{MAX_IMAGES}
+                {t.photoTrayTitle} · {images.length}/{MAX_TRAY_IMAGES}
               </div>
               <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                 {t.photoTrayHint}
@@ -357,6 +431,17 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
             )}
           </div>
 
+          {pdfRenderState && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900 flex items-center gap-2 tabular-nums">
+              <Loader2 className="w-4 h-4 animate-spin text-emerald-700 shrink-0" />
+              <span>
+                {isBn
+                  ? `পিডিএফ পৃষ্ঠা প্রস্তুত হচ্ছে (${pdfRenderState.done}/${pdfRenderState.total})...`
+                  : `Rendering PDF pages (${pdfRenderState.done}/${pdfRenderState.total})...`}
+              </span>
+            </div>
+          )}
+
           {/* Thumbnail Grid */}
           {images.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -366,99 +451,156 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                 const isScanningThis = photoState === 'scanning';
                 const isDoneThis = photoState === 'done';
                 const isErrorThis = photoState === 'error';
+                const isSkipped = Boolean(img.skipOcr);
                 const isPendingAfterPartial =
                   !isExtracting &&
+                  !isSkipped &&
                   doneCount > 0 &&
                   (photoState === 'pending' || photoState === undefined);
 
                 return (
-                <div
-                  key={img.id}
-                  title={isErrorThis && img.scanError ? img.scanError : undefined}
-                  className={`relative group rounded-xl overflow-hidden border bg-slate-100 aspect-[4/3] transition-all ${
-                    isScanningThis
-                      ? 'border-emerald-600 ring-2 ring-emerald-500/40'
-                      : isDoneThis
-                        ? 'border-emerald-500'
-                        : isErrorThis
-                          ? 'border-rose-500 ring-1 ring-rose-400/50'
-                          : isPendingAfterPartial
-                            ? 'border-amber-400'
-                            : 'border-slate-200 hover:border-emerald-400'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setPreviewImageId(img.id)}
+                  <div
+                    key={img.id}
                     title={
-                      lang === 'bn'
-                        ? 'বড় করে দেখতে ট্যাপ করুন'
-                        : 'Tap to view full photo'
+                      isErrorThis && img.scanError ? img.scanError : undefined
                     }
-                    aria-label={
-                      lang === 'bn'
-                        ? `ছবি #${index + 1} বড় করে দেখুন`
-                        : `View photo #${index + 1}`
-                    }
-                    className="w-full h-full block cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  >
-                    <img
-                      src={img.data}
-                      alt={`Document photo ${index + 1}`}
-                      className="w-full h-full object-contain"
-                    />
-                  </button>
-                  <span
-                    className={`pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-white text-[11px] font-mono tabular-nums inline-flex items-center gap-1 ${
+                    className={`rounded-xl overflow-hidden border bg-white flex flex-col transition-all ${
                       isScanningThis
-                        ? 'bg-emerald-700'
-                        : isDoneThis
-                          ? 'bg-emerald-600'
-                          : isErrorThis
-                            ? 'bg-rose-700'
-                            : isPendingAfterPartial
-                              ? 'bg-amber-600'
-                              : 'bg-slate-900/75'
+                        ? 'border-emerald-600 ring-2 ring-emerald-500/40'
+                        : isSkipped
+                          ? 'border-slate-300'
+                          : isDoneThis
+                            ? 'border-emerald-500'
+                            : isErrorThis
+                              ? 'border-rose-500 ring-1 ring-rose-400/50'
+                              : isPendingAfterPartial
+                                ? 'border-amber-400'
+                                : 'border-slate-200 hover:border-emerald-400'
                     }`}
                   >
-                    #{index + 1}
-                    {isScanningThis && <Loader2 className="w-3 h-3 animate-spin" />}
-                    {isDoneThis && <Check className="w-3 h-3" />}
-                    {isErrorThis && <AlertTriangle className="w-3 h-3" />}
-                    {isPendingAfterPartial && <Clock className="w-3 h-3" />}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onRotateImage(img.id)}
-                    disabled={isExtracting}
-                    title={t.rotatePhoto}
-                    aria-label={`${t.rotatePhoto} ${index + 1}`}
-                    className="absolute top-1 right-10 min-w-[32px] min-h-[32px] rounded-lg bg-slate-900/80 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    <RotateCw className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveImage(img.id)}
-                    disabled={isExtracting}
-                    aria-label={`Remove photo ${index + 1}`}
-                    className="absolute top-1 right-1 min-w-[32px] min-h-[32px] rounded-lg bg-slate-900/80 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
+                    <div className="relative bg-slate-100 aspect-[4/3]">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewImageId(img.id)}
+                        title={
+                          isBn
+                            ? 'বড় করে দেখতে ট্যাপ করুন'
+                            : 'Tap to view full photo'
+                        }
+                        aria-label={
+                          isBn
+                            ? `ছবি #${index + 1} বড় করে দেখুন`
+                            : `View photo #${index + 1}`
+                        }
+                        className="w-full h-full block cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      >
+                        <img
+                          src={img.data}
+                          alt={img.label || `Document photo ${index + 1}`}
+                          className={`w-full h-full object-contain ${
+                            isSkipped ? 'opacity-70' : ''
+                          }`}
+                        />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onToggleSkipOcr(img.id)}
+                        disabled={isExtracting}
+                        title={
+                          isSkipped
+                            ? isBn
+                              ? 'OCR-এ আবার যুক্ত করুন'
+                              : 'Photo-only (click to include in OCR)'
+                            : isBn
+                              ? 'OCR বাদ দিতে ট্যাপ করুন'
+                              : 'Tap to skip OCR on photo-only page'
+                        }
+                        className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-white text-[11px] font-mono tabular-nums inline-flex items-center gap-1 cursor-pointer ${
+                          isScanningThis
+                            ? 'bg-emerald-700'
+                            : isSkipped
+                              ? 'bg-slate-700/90 hover:bg-slate-800'
+                              : isDoneThis
+                                ? 'bg-emerald-600'
+                                : isErrorThis
+                                  ? 'bg-rose-700'
+                                  : isPendingAfterPartial
+                                    ? 'bg-amber-600'
+                                    : 'bg-slate-900/75 hover:bg-slate-900'
+                        }`}
+                      >
+                        <span>{img.label || `#${index + 1}`}</span>
+                        {isScanningThis && (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        )}
+                        {isSkipped && <EyeOff className="w-3 h-3" />}
+                        {!isSkipped && isDoneThis && (
+                          <Check className="w-3 h-3" />
+                        )}
+                        {!isSkipped && isErrorThis && (
+                          <AlertTriangle className="w-3 h-3" />
+                        )}
+                        {!isSkipped && isPendingAfterPartial && (
+                          <Clock className="w-3 h-3" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onRotateImage(img.id)}
+                        disabled={isExtracting}
+                        title={t.rotatePhoto}
+                        aria-label={`${t.rotatePhoto} ${index + 1}`}
+                        className="absolute top-1 right-9 min-w-[28px] min-h-[28px] rounded-lg bg-slate-900/80 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <RotateCw className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveImage(img.id)}
+                        disabled={isExtracting}
+                        aria-label={`Remove photo ${index + 1}`}
+                        className="absolute top-1 right-1 min-w-[28px] min-h-[28px] rounded-lg bg-slate-900/80 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Quick Manual Crop Triggers */}
+                    <div className="grid grid-cols-2 divide-x divide-slate-200 border-t border-slate-200 bg-slate-50">
+                      <button
+                        type="button"
+                        onClick={() => onCropImageAs('passport', img.id)}
+                        disabled={isExtracting}
+                        className="min-h-[34px] px-1.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-40 flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
+                      >
+                        <UserSquare2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{isBn ? 'পাসপোর্ট' : 'Passport'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onCropImageAs('home', img.id)}
+                        disabled={isExtracting}
+                        className="min-h-[34px] px-1.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-40 flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
+                      >
+                        <Home className="w-3.5 h-3.5 shrink-0" />
+                        <span>{isBn ? 'বাড়ি' : 'Home'}</span>
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
             </div>
           )}
 
-          {/* Add Photo Actions */}
-          {images.length < MAX_IMAGES && (
+          {/* Add Photo / PDF Actions */}
+          {images.length < MAX_TRAY_IMAGES && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <button
                 type="button"
                 onClick={() => cameraInputRef.current?.click()}
-                disabled={isExtracting}
+                disabled={isExtracting || Boolean(pdfRenderState)}
                 className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
@@ -467,7 +609,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               <button
                 type="button"
                 onClick={() => galleryInputRef.current?.click()}
-                disabled={isExtracting}
+                disabled={isExtracting || Boolean(pdfRenderState)}
                 className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <ImagePlus className="w-4 h-4" />
@@ -476,7 +618,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               <button
                 type="button"
                 onClick={() => setIsLiveCameraOpen((v) => !v)}
-                disabled={isExtracting}
+                disabled={isExtracting || Boolean(pdfRenderState)}
                 className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <ScanLine className="w-4 h-4" />
@@ -499,7 +641,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           <input
             ref={galleryInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf,.pdf"
             multiple
             className="hidden"
             onChange={(e) => {
@@ -520,12 +662,12 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
         </div>
       )}
 
-      {error && (
+      {(localFileError || error) && (
         <div
           role="alert"
           className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
         >
-          {error}
+          {localFileError || error}
         </div>
       )}
 
@@ -600,7 +742,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={
-            lang === 'bn'
+            isBn
               ? `ছবি #${previewIndex + 1}`
               : `Photo #${previewIndex + 1}`
           }
@@ -611,13 +753,15 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl border border-slate-200 max-w-3xl w-full p-4 flex flex-col gap-3"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold text-slate-900 tabular-nums">
-                {lang === 'bn'
-                  ? `ছবি #${previewIndex + 1} / ${images.length}`
-                  : `Photo #${previewIndex + 1} of ${images.length}`}
+                {previewImage.label
+                  ? `${previewImage.label} (${previewIndex + 1}/${images.length})`
+                  : isBn
+                    ? `ছবি #${previewIndex + 1} / ${images.length}`
+                    : `Photo #${previewIndex + 1} of ${images.length}`}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 {images.length > 1 && (
                   <>
                     <button
@@ -627,9 +771,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                           (previewIndex - 1 + images.length) % images.length;
                         setPreviewImageId(images[prevIdx].id);
                       }}
-                      aria-label={
-                        lang === 'bn' ? 'আগের ছবি' : 'Previous photo'
-                      }
+                      aria-label={isBn ? 'আগের ছবি' : 'Previous photo'}
                       className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
                     >
                       <ChevronLeft className="w-4 h-4" />
@@ -640,13 +782,43 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                         const nextIdx = (previewIndex + 1) % images.length;
                         setPreviewImageId(images[nextIdx].id);
                       }}
-                      aria-label={lang === 'bn' ? 'পরের ছবি' : 'Next photo'}
+                      aria-label={isBn ? 'পরের ছবি' : 'Next photo'}
                       className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = previewImage.id;
+                    setPreviewImageId(null);
+                    onCropImageAs('passport', id);
+                  }}
+                  disabled={isExtracting}
+                  className="min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                >
+                  <UserSquare2 className="w-4 h-4" />
+                  <span className="hidden sm:inline">
+                    {isBn ? 'পাসপোর্ট ক্রপ' : 'Crop Passport'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = previewImage.id;
+                    setPreviewImageId(null);
+                    onCropImageAs('home', id);
+                  }}
+                  disabled={isExtracting}
+                  className="min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Home className="w-4 h-4" />
+                  <span className="hidden sm:inline">
+                    {isBn ? 'বাড়ির ছবি' : 'Crop Home'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => onRotateImage(previewImage.id)}
@@ -656,12 +828,11 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                   className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                 >
                   <RotateCw className="w-4 h-4" />
-                  <span className="hidden sm:inline">{t.rotatePhoto}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewImageId(null)}
-                  aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close preview'}
+                  aria-label={isBn ? 'বন্ধ করুন' : 'Close preview'}
                   className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />

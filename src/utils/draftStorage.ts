@@ -1,11 +1,14 @@
-import { FamilyMemberDraft, PhotoScanState } from '../types';
+import {
+  CroppedPortalPhoto,
+  FamilyMemberDraft,
+  ImageSlot,
+} from '../types';
 
-export interface PersistedImageSlot {
-  id: string;
-  data: string;
-  mimeType: string;
-  scanStatus?: PhotoScanState;
-  scanError?: string;
+export type PersistedImageSlot = ImageSlot;
+
+export interface PersistedPortalPhotos {
+  passport: CroppedPortalPhoto | null;
+  home: CroppedPortalPhoto | null;
 }
 
 export interface PersistedActiveDraft {
@@ -21,6 +24,7 @@ const ACTIVE_DRAFT_KEY = 'familycard_active_draft_v1';
 const IDB_NAME = 'familycard_draft_db';
 const IDB_STORE = 'drafts';
 const IDB_IMAGES_KEY = 'active_images_v1';
+const IDB_PORTAL_PHOTOS_KEY = 'active_portal_photos_v1';
 
 export function loadActiveDraftSync(): PersistedActiveDraft | null {
   try {
@@ -68,7 +72,6 @@ export function saveActiveDraftSync(draft: PersistedActiveDraft): void {
     }
     localStorage.setItem(ACTIVE_DRAFT_KEY, JSON.stringify(draft));
   } catch {
-    // Fallback without image crop snippets if localStorage quota is tight
     try {
       const compact: PersistedActiveDraft = {
         ...draft,
@@ -125,7 +128,6 @@ export async function loadDraftImages(): Promise<PersistedImageSlot[]> {
           )
           .map((item) => ({
             ...item,
-            // Any scan interrupted by tab kill/refresh returns to pending for Retry Unfinished
             scanStatus:
               item.scanStatus === 'scanning' ? 'pending' : item.scanStatus,
           }));
@@ -154,6 +156,60 @@ export async function saveDraftImages(
         store.delete(IDB_IMAGES_KEY);
       } else {
         store.put(images, IDB_IMAGES_KEY);
+      }
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+export async function loadPortalPhotos(): Promise<PersistedPortalPhotos> {
+  const db = await openDraftDb();
+  if (!db) return { passport: null, home: null };
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(IDB_PORTAL_PHOTOS_KEY);
+      req.onsuccess = () => {
+        const raw = req.result as Partial<PersistedPortalPhotos> | undefined;
+        resolve({
+          passport: raw?.passport?.dataUrl ? raw.passport : null,
+          home: raw?.home?.dataUrl ? raw.home : null,
+        });
+      };
+      req.onerror = () => resolve({ passport: null, home: null });
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    } catch {
+      db.close();
+      resolve({ passport: null, home: null });
+    }
+  });
+}
+
+export async function savePortalPhotos(
+  photos: PersistedPortalPhotos
+): Promise<void> {
+  const db = await openDraftDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      if (!photos.passport && !photos.home) {
+        store.delete(IDB_PORTAL_PHOTOS_KEY);
+      } else {
+        store.put(photos, IDB_PORTAL_PHOTOS_KEY);
       }
       tx.oncomplete = () => {
         db.close();

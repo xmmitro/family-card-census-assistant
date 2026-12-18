@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { CapturePanel, ImageSlot } from './components/CapturePanel';
+import { CapturePanel, MAX_TRAY_IMAGES } from './components/CapturePanel';
 import { CopyFieldDeck } from './components/CopyFieldDeck';
 import { HouseholdList } from './components/HouseholdList';
+import { PhotoCropModal } from './components/PhotoCropModal';
+import { PortalPhotosPanel } from './components/PortalPhotosPanel';
 import {
   OfflineIndicator,
   PWAInstallButton,
@@ -10,9 +12,11 @@ import { QuickGuide } from './components/QuickGuide';
 import { getText } from './i18n';
 import {
   CensusRecord,
+  CroppedPortalPhoto,
   ExtractedPerson,
   FamilyMemberDraft,
-  PhotoScanState,
+  ImageSlot,
+  PortalPhotoKind,
   RelationshipType,
   ScanProgress,
   SnippetKey,
@@ -26,9 +30,12 @@ import {
 import {
   loadActiveDraftSync,
   loadDraftImages,
+  loadPortalPhotos,
   saveActiveDraftSync,
   saveDraftImages,
+  savePortalPhotos,
 } from './utils/draftStorage';
+import { readImageWithCropSource } from './utils/pdfProcessor';
 
 const STORAGE_KEY = 'familycard_census_records_v1';
 const LANG_STORAGE_KEY = 'familycard_ui_lang_v1';
@@ -124,6 +131,14 @@ export default function App() {
     'auto' | 'nid' | 'birth_certificate'
   >(() => initialDraft?.docTypeHint ?? 'auto');
   const [images, setImages] = useState<ImageSlot[]>([]);
+  const [passportPhoto, setPassportPhoto] = useState<CroppedPortalPhoto | null>(
+    null
+  );
+  const [homePhoto, setHomePhoto] = useState<CroppedPortalPhoto | null>(null);
+  const [cropModalTarget, setCropModalTarget] = useState<{
+    kind: PortalPhotoKind;
+    image: ImageSlot;
+  } | null>(null);
   const [rawText, setRawText] = useState(() => initialDraft?.rawText ?? '');
   const [members, setMembers] = useState<FamilyMemberDraft[]>(
     () => initialDraft?.members ?? []
@@ -142,7 +157,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const deckRef = useRef<HTMLDivElement>(null);
   const imagesTouchedRef = useRef(false);
+  const portalPhotosTouchedRef = useRef(false);
   const draftImagesHydratedRef = useRef(false);
+  const portalPhotosHydratedRef = useRef(false);
 
   const scrollToDeck = () => {
     deckRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -202,6 +219,14 @@ export default function App() {
         setImages(savedImages);
       }
     });
+    loadPortalPhotos().then((savedPortal) => {
+      if (cancelled) return;
+      portalPhotosHydratedRef.current = true;
+      if (!portalPhotosTouchedRef.current) {
+        if (savedPortal.passport) setPassportPhoto(savedPortal.passport);
+        if (savedPortal.home) setHomePhoto(savedPortal.home);
+      }
+    });
     return () => {
       cancelled = true;
     };
@@ -212,12 +237,21 @@ export default function App() {
     saveDraftImages(images);
   }, [images]);
 
+  useEffect(() => {
+    if (!portalPhotosHydratedRef.current) return;
+    savePortalPhotos({ passport: passportPhoto, home: homePhoto });
+  }, [passportPhoto, homePhoto]);
+
   const t = getText(lang);
 
   const handleNewFamily = () => {
     if (isExtracting) return;
     imagesTouchedRef.current = true;
+    portalPhotosTouchedRef.current = true;
     setImages([]);
+    setPassportPhoto(null);
+    setHomePhoto(null);
+    setCropModalTarget(null);
     setRawText('');
     setMembers([]);
     setActiveMemberId(null);
@@ -233,12 +267,16 @@ export default function App() {
     if (!target) return;
     imagesTouchedRef.current = true;
     const rotated = await rotateImageDataUrl(target.data, 90);
+    const rotatedCropSrc = target.cropSourceData
+      ? await rotateImageDataUrl(target.cropSourceData, 90)
+      : rotated;
     setImages((prev) =>
       prev.map((item) =>
         item.id === id
           ? {
               ...item,
               data: rotated.data,
+              cropSourceData: rotatedCropSrc.data,
               mimeType: rotated.mimeType,
               scanStatus: 'pending',
               scanError: undefined,
@@ -246,6 +284,53 @@ export default function App() {
           : item
       )
     );
+  };
+
+  const handleToggleSkipOcr = (id: string) => {
+    if (isExtracting) return;
+    imagesTouchedRef.current = true;
+    setImages((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, skipOcr: !item.skipOcr } : item
+      )
+    );
+  };
+
+  const handleOpenCropFromTray = (kind: PortalPhotoKind, imageId: string) => {
+    const target = images.find((item) => item.id === imageId);
+    if (!target) return;
+    if (!isExtracting && target.scanStatus === 'pending' && !target.skipOcr) {
+      imagesTouchedRef.current = true;
+      setImages((prev) =>
+        prev.map((item) =>
+          item.id === imageId ? { ...item, skipOcr: true } : item
+        )
+      );
+    }
+    setCropModalTarget({ kind, image: target });
+  };
+
+  const handleUploadDirectPortalFile = async (
+    kind: PortalPhotoKind,
+    file: File
+  ) => {
+    try {
+      const loaded = await readImageWithCropSource(file);
+      setCropModalTarget({
+        kind,
+        image: {
+          id: `direct-${Date.now()}`,
+          data: loaded.data,
+          cropSourceData: loaded.cropSourceData,
+          mimeType: loaded.mimeType,
+          label: file.name,
+        },
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not load selected image.'
+      );
+    }
   };
 
   const waitForApiReady = async (maxWaitMs = 20000): Promise<boolean> => {
@@ -549,9 +634,9 @@ export default function App() {
         return;
       }
 
-      // Photo mode: determine which images to scan
+      // Photo mode: determine which images to scan (skip photo-only pages marked skipOcr)
       const workingImages: ImageSlot[] = images.map((img) =>
-        mode === 'replace'
+        mode === 'replace' && !img.skipOcr
           ? { ...img, scanStatus: 'pending', scanError: undefined }
           : { ...img }
       );
@@ -560,18 +645,22 @@ export default function App() {
       let indicesToScan: number[];
       if (mode === 'retry') {
         indicesToScan = workingImages
-          .map((img, idx) => (img.scanStatus !== 'done' ? idx : -1))
+          .map((img, idx) => (!img.skipOcr && img.scanStatus !== 'done' ? idx : -1))
           .filter((idx) => idx >= 0);
       } else if (mode === 'append') {
         const pendingIndices = workingImages
-          .map((img, idx) => (img.scanStatus !== 'done' ? idx : -1))
+          .map((img, idx) => (!img.skipOcr && img.scanStatus !== 'done' ? idx : -1))
           .filter((idx) => idx >= 0);
         indicesToScan =
           pendingIndices.length > 0
             ? pendingIndices
-            : workingImages.map((_, idx) => idx);
+            : workingImages
+                .map((img, idx) => (!img.skipOcr ? idx : -1))
+                .filter((idx) => idx >= 0);
       } else {
-        indicesToScan = workingImages.map((_, idx) => idx);
+        indicesToScan = workingImages
+          .map((img, idx) => (!img.skipOcr ? idx : -1))
+          .filter((idx) => idx >= 0);
       }
 
       if (indicesToScan.length === 0) {
@@ -743,7 +832,7 @@ export default function App() {
         }
       };
 
-      const concurrency = Math.min(2, indicesToScan.length);
+      const concurrency = Math.min(4, indicesToScan.length);
       const workers = Array.from({ length: concurrency }, async () => {
         while (!stopQueue) {
           const pos = nextQueuePos++;
@@ -1082,7 +1171,7 @@ export default function App() {
         {/* Active View */}
         {activeView === 'scan' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-5">
+            <div className="lg:col-span-5 flex flex-col gap-6">
               <CapturePanel
                 lang={lang}
                 docTypeHint={docTypeHint}
@@ -1092,7 +1181,7 @@ export default function App() {
                 onAddImages={(added) => {
                   if (isExtracting) return;
                   imagesTouchedRef.current = true;
-                  setImages((prev) => [...prev, ...added].slice(0, 8));
+                  setImages((prev) => [...prev, ...added].slice(0, MAX_TRAY_IMAGES));
                 }}
                 onRemoveImage={(id) => {
                   if (isExtracting) return;
@@ -1100,6 +1189,8 @@ export default function App() {
                   setImages((prev) => prev.filter((item) => item.id !== id));
                 }}
                 onRotateImage={handleRotateImage}
+                onToggleSkipOcr={handleToggleSkipOcr}
+                onCropImageAs={handleOpenCropFromTray}
                 onRawTextChange={setRawText}
                 onExtract={handleExtract}
                 onClearTray={() => {
@@ -1113,6 +1204,26 @@ export default function App() {
                 isExtracting={isExtracting}
                 scanProgress={scanProgress}
                 error={error}
+              />
+
+              <PortalPhotosPanel
+                lang={lang}
+                trayImages={images}
+                passportPhoto={passportPhoto}
+                homePhoto={homePhoto}
+                suggestedBaseName={
+                  members.find((m) => m.relationship === 'Head')?.nameEn ||
+                  members[0]?.nameEn ||
+                  householdCode ||
+                  'family_card'
+                }
+                onOpenCropFromTray={handleOpenCropFromTray}
+                onUploadDirectFile={handleUploadDirectPortalFile}
+                onClearPhoto={(kind) => {
+                  portalPhotosTouchedRef.current = true;
+                  if (kind === 'passport') setPassportPhoto(null);
+                  else setHomePhoto(null);
+                }}
               />
             </div>
 
@@ -1152,6 +1263,24 @@ export default function App() {
           <QuickGuide lang={lang} onStartScan={() => setActiveView('scan')} />
         )}
       </main>
+
+      {cropModalTarget && (
+        <PhotoCropModal
+          lang={lang}
+          kind={cropModalTarget.kind}
+          sourceImage={cropModalTarget.image}
+          onClose={() => setCropModalTarget(null)}
+          onComplete={(result) => {
+            portalPhotosTouchedRef.current = true;
+            if (result.kind === 'passport') {
+              setPassportPhoto(result);
+            } else {
+              setHomePhoto(result);
+            }
+            setCropModalTarget(null);
+          }}
+        />
+      )}
 
       <OfflineIndicator lang={lang} />
     </div>
