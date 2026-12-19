@@ -286,74 +286,78 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
     unfinishedCount === 0;
 
   return (
-    <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-5">
-      {/* Document Mode & Input Source Switchers */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            role="group"
-            aria-label="Document type"
-            className="inline-flex items-center p-1 bg-slate-100 rounded-xl"
-          >
-            {(
-              [
-                { id: 'auto', label: t.docModeAuto },
-                { id: 'nid', label: t.docModeNid },
-                { id: 'birth_certificate', label: t.docModeBirth },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onDocTypeHintChange(opt.id)}
-                className={`min-h-[40px] px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  docTypeHint === opt.id
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+    <section className="bg-white border border-[#d5d7d3] rounded-[6px] p-[18px] flex flex-col gap-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+      {/* Ledger Kicker Tag */}
+      <div className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#1e5a3c] font-bold flex items-center justify-between gap-2">
+        <span>{isBn ? 'বিভাগ [I]' : 'Section [I]'}</span>
+        <span>{isBn ? 'ব্যাচ প্রেরণ' : 'Batch Dispatch'}</span>
+      </div>
 
-          <div
-            role="group"
-            aria-label="Input mode"
-            className="inline-flex items-center p-1 bg-slate-100 rounded-xl"
+      {/* Document Mode & Input Source Switchers */}
+      <div className="flex flex-col gap-2.5">
+        <div
+          role="group"
+          aria-label="Document type"
+          className="grid grid-cols-3 border border-[#d5d7d3] rounded-[4px] overflow-hidden bg-[#f9f8f4]"
+        >
+          {(
+            [
+              { id: 'auto', label: t.docModeAuto },
+              { id: 'nid', label: t.docModeNid },
+              { id: 'birth_certificate', label: t.docModeBirth },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onDocTypeHintChange(opt.id)}
+              className={`min-h-[38px] px-2 py-2 text-xs transition-colors whitespace-nowrap text-center cursor-pointer ${
+                docTypeHint === opt.id
+                  ? 'bg-white text-[#1a1b1a] font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]'
+                  : 'bg-transparent text-[#5e635e] font-medium hover:text-[#1a1b1a]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Input mode"
+          className="grid grid-cols-2 border border-[#d5d7d3] rounded-[4px] overflow-hidden bg-[#f9f8f4]"
+        >
+          <button
+            type="button"
+            onClick={() => setInputMode('photos')}
+            className={`min-h-[38px] px-2.5 py-2 text-xs transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              inputMode === 'photos'
+                ? 'bg-white text-[#1a1b1a] font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]'
+                : 'bg-transparent text-[#5e635e] font-medium hover:text-[#1a1b1a]'
+            }`}
           >
-            <button
-              type="button"
-              onClick={() => setInputMode('photos')}
-              className={`min-h-[40px] px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                inputMode === 'photos'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Camera className="w-4 h-4" />
-              <span>{t.inputPhotos}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setInputMode('text')}
-              className={`min-h-[40px] px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                inputMode === 'text'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <FileText className="w-4 h-4" />
-              <span>{t.inputText}</span>
-            </button>
-          </div>
+            <Camera className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.inputPhotos}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setInputMode('text')}
+            className={`min-h-[38px] px-2.5 py-2 text-xs transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              inputMode === 'text'
+                ? 'bg-white text-[#1a1b1a] font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]'
+                : 'bg-transparent text-[#5e635e] font-medium hover:text-[#1a1b1a]'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.inputText}</span>
+          </button>
         </div>
       </div>
 
       {/* Live Camera Viewfinder when active */}
       {isLiveCameraOpen && (
-        <div className="border border-slate-300 rounded-2xl overflow-hidden bg-slate-950">
-          <div className="relative aspect-[16/10] w-full flex items-center justify-center bg-slate-950">
+        <div className="border border-[#1a1b1a] rounded-[4px] overflow-hidden bg-[#1a1b1a]">
+          <div className="relative aspect-[16/10] w-full flex items-center justify-center bg-[#1a1b1a]">
             {cameraError ? (
               <div className="p-6 text-center text-sm text-rose-300 max-w-sm">
                 {cameraError}
@@ -367,11 +371,11 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               />
             )}
           </div>
-          <div className="flex items-center justify-between gap-3 p-3 bg-slate-900">
+          <div className="flex items-center justify-between gap-3 p-3 bg-[#1a1b1a] border-t border-white/10">
             <button
               type="button"
               onClick={() => setIsLiveCameraOpen(false)}
-              className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-medium text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[40px] px-3.5 py-1.5 rounded-[4px] text-xs font-mono uppercase tracking-[0.06em] text-[#f9f8f4] hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
             >
               {t.cancelCamera} ({images.length}/{MAX_TRAY_IMAGES})
             </button>
@@ -380,9 +384,9 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                 type="button"
                 onClick={captureLiveFrame}
                 disabled={images.length >= MAX_TRAY_IMAGES || isExtracting}
-                className="min-h-[44px] px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:cursor-not-allowed text-white transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                className="min-h-[40px] px-4 py-1.5 rounded-[4px] text-xs font-mono uppercase tracking-[0.06em] font-bold bg-[#1e5a3c] hover:bg-[#256f4a] disabled:bg-[#5e635e] disabled:cursor-not-allowed text-white transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
               >
-                <Camera className="w-4 h-4" />
+                <Camera className="w-3.5 h-3.5" />
                 <span>{t.captureFrame}</span>
               </button>
             )}
@@ -404,18 +408,18 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               handleFilePick(e.dataTransfer.files);
             }
           }}
-          className={`border border-dashed rounded-xl p-4 flex flex-col gap-4 transition-colors ${
+          className={`border border-dashed rounded-[4px] p-[14px] flex flex-col gap-3 transition-colors ${
             isDraggingOver
-              ? 'border-emerald-600 bg-emerald-50/70'
-              : 'border-slate-300 bg-slate-50/70'
+              ? 'border-[#1e5a3c] bg-[#ebf3ee]'
+              : 'border-[#5e635e] bg-[#faf9f6]'
           }`}
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="text-sm font-semibold text-slate-800 tabular-nums">
+              <h3 className="font-mono text-[0.75rem] font-bold text-[#1a1b1a] tabular-nums">
                 {t.photoTrayTitle} · {images.length}/{MAX_TRAY_IMAGES}
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+              </h3>
+              <p className="text-[0.72rem] text-[#5e635e] mt-1 leading-[1.4]">
                 {t.photoTrayHint}
               </p>
             </div>
@@ -424,17 +428,17 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                 type="button"
                 onClick={onClearTray}
                 disabled={isExtracting}
-                className="min-h-[36px] px-2.5 text-xs font-medium text-slate-600 hover:text-rose-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[34px] px-2 text-[0.7rem] font-mono uppercase tracking-[0.06em] text-[#5e635e] hover:text-rose-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3 h-3" />
                 <span>{t.clearAll}</span>
               </button>
             )}
           </div>
 
           {pdfRenderState && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900 flex items-center gap-2 tabular-nums">
-              <Loader2 className="w-4 h-4 animate-spin text-emerald-700 shrink-0" />
+            <div className="rounded-[4px] border border-[#1e5a3c]/40 bg-[#ebf3ee] px-3 py-2 text-xs font-mono text-[#1e5a3c] flex items-center gap-2 tabular-nums">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
               <span>
                 {isBn
                   ? `পিডিএফ পৃষ্ঠা প্রস্তুত হচ্ছে (${pdfRenderState.done}/${pdfRenderState.total})...`
@@ -465,21 +469,21 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                     title={
                       isErrorThis && img.scanError ? img.scanError : undefined
                     }
-                    className={`rounded-xl overflow-hidden border bg-white flex flex-col transition-all ${
+                    className={`rounded-[4px] overflow-hidden border bg-white flex flex-col transition-all ${
                       isScanningThis
-                        ? 'border-emerald-600 ring-2 ring-emerald-500/40'
+                        ? 'border-[#1e5a3c] ring-2 ring-[#1e5a3c]/30'
                         : isSkipped
-                          ? 'border-slate-300'
+                          ? 'border-[#5e635e]'
                           : isDoneThis
-                            ? 'border-emerald-500'
+                            ? 'border-[#1e5a3c]'
                             : isErrorThis
-                              ? 'border-rose-500 ring-1 ring-rose-400/50'
+                              ? 'border-rose-600 ring-1 ring-rose-500/40'
                               : isPendingAfterPartial
-                                ? 'border-amber-400'
-                                : 'border-slate-200 hover:border-emerald-400'
+                                ? 'border-amber-500'
+                                : 'border-[#d5d7d3] hover:border-[#1a1b1a]'
                     }`}
                   >
-                    <div className="relative bg-slate-100 aspect-[4/3]">
+                    <div className="relative bg-[#f9f8f4] aspect-[4/3]">
                       <button
                         type="button"
                         onClick={() => setPreviewImageId(img.id)}
@@ -493,7 +497,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                             ? `ছবি #${index + 1} বড় করে দেখুন`
                             : `View photo #${index + 1}`
                         }
-                        className="w-full h-full block cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full h-full block cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-[#1e5a3c]"
                       >
                         <img
                           src={img.data}
@@ -517,18 +521,18 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                               ? 'OCR বাদ দিতে ট্যাপ করুন'
                               : 'Tap to skip OCR on photo-only page'
                         }
-                        className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-white text-[11px] font-mono tabular-nums inline-flex items-center gap-1 cursor-pointer ${
+                        className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-[2px] text-white text-[10px] font-mono tabular-nums inline-flex items-center gap-1 cursor-pointer ${
                           isScanningThis
-                            ? 'bg-emerald-700'
+                            ? 'bg-[#1e5a3c]'
                             : isSkipped
-                              ? 'bg-slate-700/90 hover:bg-slate-800'
+                              ? 'bg-[#5e635e] hover:bg-[#1a1b1a]'
                               : isDoneThis
-                                ? 'bg-emerald-600'
+                                ? 'bg-[#1e5a3c]'
                                 : isErrorThis
                                   ? 'bg-rose-700'
                                   : isPendingAfterPartial
-                                    ? 'bg-amber-600'
-                                    : 'bg-slate-900/75 hover:bg-slate-900'
+                                    ? 'bg-amber-700'
+                                    : 'bg-[#1a1b1a]/80 hover:bg-[#1a1b1a]'
                         }`}
                       >
                         <span>{img.label || `#${index + 1}`}</span>
@@ -549,31 +553,31 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
 
                       <button
                         type="button"
+                        onClick={() => onRemoveImage(img.id)}
+                        disabled={isExtracting}
+                        aria-label={`Remove photo ${index + 1}`}
+                        className="absolute top-1.5 right-1.5 min-w-[34px] min-h-[34px] sm:min-w-[26px] sm:min-h-[26px] rounded-[3px] bg-[#1a1b1a]/85 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onRotateImage(img.id)}
                         disabled={isExtracting}
                         title={t.rotatePhoto}
                         aria-label={`${t.rotatePhoto} ${index + 1}`}
-                        className="absolute top-1 right-9 min-w-[28px] min-h-[28px] rounded-lg bg-slate-900/80 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                        className="absolute bottom-1.5 right-1.5 min-w-[34px] min-h-[34px] sm:min-w-[26px] sm:min-h-[26px] rounded-[3px] bg-[#1a1b1a]/85 hover:bg-[#1e5a3c] disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
                       >
                         <RotateCw className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveImage(img.id)}
-                        disabled={isExtracting}
-                        aria-label={`Remove photo ${index + 1}`}
-                        className="absolute top-1 right-1 min-w-[28px] min-h-[28px] rounded-lg bg-slate-900/80 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
                     </div>
 
-                    {/* Quick Manual Crop Triggers (available even while OCR runs) */}
-                    <div className="grid grid-cols-3 divide-x divide-slate-200 border-t border-slate-200 bg-slate-50">
+                    {/* Quick Manual Crop Triggers */}
+                    <div className="grid grid-cols-3 divide-x divide-[#d5d7d3] border-t border-[#d5d7d3] bg-[#f9f8f4]">
                       <button
                         type="button"
                         onClick={() => onCropImageAs('passport', img.id)}
-                        className="min-h-[40px] px-1 py-1 text-[10px] leading-tight font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
+                        className="min-h-[42px] sm:min-h-[38px] px-1 py-1 text-[10px] font-mono leading-tight text-[#1a1b1a] hover:bg-[#ebf3ee] hover:text-[#1e5a3c] flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
                       >
                         <UserSquare2 className="w-3.5 h-3.5 shrink-0" />
                         <span>{isBn ? 'পাসপোর্ট' : 'Passport'}</span>
@@ -581,7 +585,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onCropImageAs('home', img.id)}
-                        className="min-h-[40px] px-1 py-1 text-[10px] leading-tight font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
+                        className="min-h-[42px] sm:min-h-[38px] px-1 py-1 text-[10px] font-mono leading-tight text-[#1a1b1a] hover:bg-[#ebf3ee] hover:text-[#1e5a3c] flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
                       >
                         <Home className="w-3.5 h-3.5 shrink-0" />
                         <span>{isBn ? 'বাড়ি' : 'Home'}</span>
@@ -589,7 +593,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onCropImageAs('signature', img.id)}
-                        className="min-h-[40px] px-1 py-1 text-[10px] leading-tight font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
+                        className="min-h-[42px] sm:min-h-[38px] px-1 py-1 text-[10px] font-mono leading-tight text-[#1a1b1a] hover:bg-[#ebf3ee] hover:text-[#1e5a3c] flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
                       >
                         <PenTool className="w-3.5 h-3.5 shrink-0" />
                         <span>{isBn ? 'স্বাক্ষর' : 'Sign'}</span>
@@ -603,32 +607,32 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
 
           {/* Add Photo / PDF Actions */}
           {images.length < MAX_TRAY_IMAGES && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => cameraInputRef.current?.click()}
                 disabled={isExtracting || Boolean(pdfRenderState)}
-                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                className="min-h-[40px] px-2.5 py-2 rounded-[4px] bg-[#1e5a3c] border border-[#1e5a3c] hover:bg-[#174830] disabled:opacity-50 disabled:cursor-not-allowed text-white text-[0.72rem] font-medium flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Camera className="w-4 h-4" />
+                <Camera className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.takePhoto}</span>
               </button>
               <button
                 type="button"
                 onClick={() => galleryInputRef.current?.click()}
                 disabled={isExtracting || Boolean(pdfRenderState)}
-                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                className="min-h-[40px] px-2.5 py-2 rounded-[4px] bg-white border border-[#d5d7d3] hover:border-[#1a1b1a] hover:bg-[#f9f8f4] disabled:opacity-50 disabled:cursor-not-allowed text-[#1a1b1a] text-[0.72rem] font-medium flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <ImagePlus className="w-4 h-4" />
+                <ImagePlus className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.chooseFile}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsLiveCameraOpen((v) => !v)}
                 disabled={isExtracting || Boolean(pdfRenderState)}
-                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                className="min-h-[40px] px-2.5 py-2 rounded-[4px] bg-white border border-[#d5d7d3] hover:border-[#1a1b1a] hover:bg-[#f9f8f4] disabled:opacity-50 disabled:cursor-not-allowed text-[#1a1b1a] text-[0.72rem] font-medium flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <ScanLine className="w-4 h-4" />
+                <ScanLine className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.liveCamera}</span>
               </button>
             </div>
@@ -664,7 +668,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
             onChange={(e) => onRawTextChange(e.target.value)}
             rows={7}
             placeholder={t.pastePlaceholder}
-            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white font-mono"
+            className="w-full rounded-[4px] border border-[#d5d7d3] bg-[#faf9f6] px-3.5 py-3 text-sm text-[#1a1b1a] placeholder:text-[#5e635e]/70 focus:outline-none focus:border-[#1e5a3c] focus:ring-1 focus:ring-[#1e5a3c] focus:bg-white font-mono"
           />
         </div>
       )}
@@ -672,23 +676,23 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
       {(localFileError || error) && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          className="rounded-[4px] border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900"
         >
           {localFileError || error}
         </div>
       )}
 
       {/* Extract CTAs */}
-      <div className="flex flex-col sm:flex-row items-stretch gap-2.5 pt-1">
+      <div className="flex flex-col sm:flex-row items-stretch gap-2">
         {!isExtracting && hasPartialProgress ? (
           <>
             <button
               type="button"
               onClick={() => onExtract('retry', 'photos')}
               disabled={!canExtract}
-              className="flex-1 min-h-[50px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              className="flex-1 min-h-[46px] px-4 py-3 rounded-[4px] border border-[#1a1b1a] bg-[#1a1b1a] hover:bg-[#1e5a3c] hover:border-[#1e5a3c] disabled:bg-[#d5d7d3] disabled:border-[#d5d7d3] disabled:text-[#5e635e] text-[#f9f8f4] font-mono text-[0.78rem] uppercase tracking-[0.1em] font-bold flex items-center justify-center gap-2 transition-colors text-center leading-tight cursor-pointer disabled:cursor-not-allowed"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-4 h-4 shrink-0" />
               <span>
                 {t.retryUnfinishedBtn} ({unfinishedCount})
               </span>
@@ -698,9 +702,9 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               type="button"
               onClick={() => onExtract('replace', 'photos')}
               disabled={!canExtract}
-              className="min-h-[50px] px-4 py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:bg-slate-100 disabled:text-slate-400 text-slate-800 text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+              className="min-h-[46px] px-3.5 py-3 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] disabled:bg-[#f9f8f4] disabled:text-[#5e635e] text-[#1a1b1a] font-mono text-[0.72rem] uppercase tracking-[0.08em] font-bold flex items-center justify-center gap-1.5 transition-colors text-center leading-tight shrink-0 cursor-pointer disabled:cursor-not-allowed"
             >
-              <ScanLine className="w-4 h-4" />
+              <ScanLine className="w-3.5 h-3.5 shrink-0" />
               <span>{t.rescanAllBtn}</span>
             </button>
           </>
@@ -710,11 +714,11 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               type="button"
               onClick={() => onExtract('replace', inputMode)}
               disabled={!canExtract}
-              className="flex-1 min-h-[50px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              className="flex-1 min-h-[46px] px-4 py-3 rounded-[4px] border border-[#1a1b1a] bg-[#1a1b1a] hover:bg-[#1e5a3c] hover:border-[#1e5a3c] disabled:bg-[#d5d7d3] disabled:border-[#d5d7d3] disabled:text-[#5e635e] text-[#f9f8f4] font-mono text-[0.78rem] uppercase tracking-[0.1em] font-bold flex items-center justify-center gap-2 transition-colors text-center leading-tight cursor-pointer disabled:cursor-not-allowed"
             >
               {isExtracting ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   <span>
                     {scanProgress && scanProgress.totalPhotos > 1
                       ? `${t.extracting} (${scanProgress.currentPhoto}/${scanProgress.totalPhotos})`
@@ -723,7 +727,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                 </>
               ) : (
                 <>
-                  <ScanLine className="w-5 h-5" />
+                  <ScanLine className="w-4 h-4 shrink-0" />
                   <span>{allPhotosDone ? t.rescanAllBtn : t.extractNewBtn}</span>
                 </>
               )}
@@ -734,9 +738,9 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                 type="button"
                 onClick={() => onExtract('append', inputMode)}
                 disabled={!canExtract}
-                className="min-h-[50px] px-4 py-3 rounded-xl border border-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 text-emerald-900 text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                className="min-h-[46px] px-3.5 py-3 rounded-[4px] border border-[#1e5a3c] bg-[#ebf3ee] hover:bg-[#d9e9df] disabled:border-[#d5d7d3] disabled:bg-[#f9f8f4] disabled:text-[#5e635e] text-[#1e5a3c] font-mono text-[0.72rem] uppercase tracking-[0.06em] font-bold flex items-center justify-center gap-1.5 transition-colors text-center leading-tight shrink-0 cursor-pointer disabled:cursor-not-allowed"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4 shrink-0" />
                 <span>{t.addToFamilyBtn}</span>
               </button>
             )}
@@ -754,21 +758,22 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
               : `Photo #${previewIndex + 1}`
           }
           onClick={() => setPreviewImageId(null)}
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center"
+          className="fixed inset-0 z-50 bg-[#1a1b1a]/75 backdrop-blur-sm p-3 sm:p-4 flex items-center justify-center"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-slate-200 max-w-3xl w-full p-4 flex flex-col gap-3"
+            className="bg-white rounded-[6px] border border-[#1a1b1a] max-w-3xl w-full max-h-[92dvh] overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3 shadow-xl"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-slate-900 tabular-nums">
+            {/* Top Header Row */}
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#d5d7d3]">
+              <span className="font-display text-base font-semibold text-[#1a1b1a] tabular-nums truncate">
                 {previewImage.label
                   ? `${previewImage.label} (${previewIndex + 1}/${images.length})`
                   : isBn
                     ? `ছবি #${previewIndex + 1} / ${images.length}`
                     : `Photo #${previewIndex + 1} of ${images.length}`}
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {images.length > 1 && (
                   <>
                     <button
@@ -779,7 +784,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                         setPreviewImageId(images[prevIdx].id);
                       }}
                       aria-label={isBn ? 'আগের ছবি' : 'Previous photo'}
-                      className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                      className="min-h-[38px] min-w-[38px] rounded-[4px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] text-[#1a1b1a] flex items-center justify-center cursor-pointer"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
@@ -790,7 +795,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                         setPreviewImageId(images[nextIdx].id);
                       }}
                       aria-label={isBn ? 'পরের ছবি' : 'Next photo'}
-                      className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                      className="min-h-[38px] min-w-[38px] rounded-[4px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] text-[#1a1b1a] flex items-center justify-center cursor-pointer"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
@@ -798,72 +803,73 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => {
-                    const id = previewImage.id;
-                    setPreviewImageId(null);
-                    onCropImageAs('passport', id);
-                  }}
-                  className="min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                >
-                  <UserSquare2 className="w-4 h-4" />
-                  <span className="hidden sm:inline">
-                    {isBn ? 'পাসপোর্ট ক্রপ' : 'Crop Passport'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const id = previewImage.id;
-                    setPreviewImageId(null);
-                    onCropImageAs('home', id);
-                  }}
-                  className="min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Home className="w-4 h-4" />
-                  <span className="hidden sm:inline">
-                    {isBn ? 'বাড়ির ছবি' : 'Crop Home'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const id = previewImage.id;
-                    setPreviewImageId(null);
-                    onCropImageAs('signature', id);
-                  }}
-                  className="min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                >
-                  <PenTool className="w-4 h-4" />
-                  <span className="hidden sm:inline">
-                    {isBn ? 'স্বাক্ষর' : 'Crop Signature'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onRotateImage(previewImage.id)}
-                  disabled={isExtracting}
-                  title={t.rotatePhoto}
-                  aria-label={t.rotatePhoto}
-                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCw className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
                   onClick={() => setPreviewImageId(null)}
                   aria-label={isBn ? 'বন্ধ করুন' : 'Close preview'}
-                  className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                  className="min-h-[38px] min-w-[38px] rounded-[4px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] text-[#1a1b1a] flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2 flex items-center justify-center">
+
+            {/* Image Stage */}
+            <div className="rounded-[4px] border border-[#d5d7d3] bg-[#f9f8f4] p-2 flex items-center justify-center">
               <img
                 src={previewImage.data}
                 alt={`Document photo ${previewIndex + 1}`}
-                className="max-h-[75vh] w-full object-contain"
+                className="max-h-[58dvh] sm:max-h-[68vh] w-full object-contain"
               />
+            </div>
+
+            {/* Action Toolbar */}
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const id = previewImage.id;
+                  setPreviewImageId(null);
+                  onCropImageAs('passport', id);
+                }}
+                className="min-h-[40px] px-3 rounded-[4px] border border-[#1e5a3c]/40 bg-[#ebf3ee] hover:bg-[#d9e9df] text-[#1e5a3c] font-mono text-[0.7rem] uppercase font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <UserSquare2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{isBn ? 'পাসপোর্ট ক্রপ' : 'Passport'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = previewImage.id;
+                  setPreviewImageId(null);
+                  onCropImageAs('home', id);
+                }}
+                className="min-h-[40px] px-3 rounded-[4px] border border-[#1e5a3c]/40 bg-[#ebf3ee] hover:bg-[#d9e9df] text-[#1e5a3c] font-mono text-[0.7rem] uppercase font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span>{isBn ? 'বাড়ির ছবি' : 'Home Photo'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = previewImage.id;
+                  setPreviewImageId(null);
+                  onCropImageAs('signature', id);
+                }}
+                className="min-h-[40px] px-3 rounded-[4px] border border-[#1e5a3c]/40 bg-[#ebf3ee] hover:bg-[#d9e9df] text-[#1e5a3c] font-mono text-[0.7rem] uppercase font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <PenTool className="w-3.5 h-3.5 shrink-0" />
+                <span>{isBn ? 'স্বাক্ষর' : 'Signature'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onRotateImage(previewImage.id)}
+                disabled={isExtracting}
+                title={t.rotatePhoto}
+                aria-label={t.rotatePhoto}
+                className="min-h-[40px] px-3 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] disabled:opacity-40 disabled:cursor-not-allowed text-[#1a1b1a] font-mono text-[0.7rem] uppercase flex items-center justify-center gap-1.5 sm:ml-auto cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.rotatePhoto}</span>
+              </button>
             </div>
           </div>
         </div>

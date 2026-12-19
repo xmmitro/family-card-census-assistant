@@ -10,12 +10,14 @@ import {
   Trash2,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import { CensusRecord, RelationshipType, UiLanguage } from '../types';
 import { getText } from '../i18n';
 import {
   getHouseholdGroupKey,
   PersistedPortalPhotos,
+  SavedRecordSnippets,
 } from '../utils/draftStorage';
 import {
   buildTsvRow,
@@ -34,6 +36,7 @@ interface HouseholdListProps {
   lang: UiLanguage;
   records: CensusRecord[];
   savedFamilyPhotos: Record<string, PersistedPortalPhotos>;
+  savedRecordSnippets: Record<string, SavedRecordSnippets>;
   onLoadRecord: (record: CensusRecord, photos?: PersistedPortalPhotos) => void;
   onLoadFamily: (records: CensusRecord[], photos?: PersistedPortalPhotos) => void;
   onDeleteRecord: (id: string) => void;
@@ -41,7 +44,8 @@ interface HouseholdListProps {
   onClearAll: () => void;
   onImportBackup: (
     records: CensusRecord[],
-    photos: Record<string, PersistedPortalPhotos>
+    photos: Record<string, PersistedPortalPhotos>,
+    snippets?: Record<string, SavedRecordSnippets>
   ) => { addedRecords: number; restoredPhotos: number };
   onGoToScan: () => void;
 }
@@ -121,6 +125,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
   lang,
   records,
   savedFamilyPhotos,
+  savedRecordSnippets,
   onLoadRecord,
   onLoadFamily,
   onDeleteRecord,
@@ -137,6 +142,10 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
   const [confirmDeleteGroupKey, setConfirmDeleteGroupKey] = useState<string | null>(
     null
   );
+  const [zoomedSnippet, setZoomedSnippet] = useState<{
+    label: string;
+    url: string;
+  } | null>(null);
   const [backupNotice, setBackupNotice] = useState<{
     type: 'ok' | 'error';
     text: string;
@@ -168,10 +177,11 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
 
   const handleDownloadJsonBackup = () => {
     const payload = {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       records,
       familyPhotos: savedFamilyPhotos,
+      recordSnippets: savedRecordSnippets,
     };
     const blob = new Blob([JSON.stringify(payload)], {
       type: 'application/json',
@@ -200,6 +210,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
       const parsed = JSON.parse(text) as {
         records?: unknown[];
         familyPhotos?: Record<string, PersistedPortalPhotos>;
+        recordSnippets?: Record<string, SavedRecordSnippets>;
       };
       if (!parsed || !Array.isArray(parsed.records)) {
         throw new Error('Invalid backup file format.');
@@ -214,7 +225,11 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
         parsed.familyPhotos && typeof parsed.familyPhotos === 'object'
           ? parsed.familyPhotos
           : {};
-      const stats = onImportBackup(validRecords, validPhotos);
+      const validSnippets =
+        parsed.recordSnippets && typeof parsed.recordSnippets === 'object'
+          ? parsed.recordSnippets
+          : {};
+      const stats = onImportBackup(validRecords, validPhotos, validSnippets);
       setBackupNotice({
         type: 'ok',
         text:
@@ -264,12 +279,17 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
   };
 
   return (
-    <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-5">
+    <section className="bg-white border border-[#d5d7d3] rounded-[6px] p-5 sm:p-6 flex flex-col gap-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
       {/* Header & Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[#d5d7d3]">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">{t.listTitle}</h2>
-          <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+          <p className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#1e5a3c] font-bold mb-1">
+            {lang === 'bn' ? 'সংরক্ষিত তালিকা' : 'Saved Records'}
+          </p>
+          <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#1a1b1a] leading-tight">
+            {t.listTitle}
+          </h2>
+          <p className="text-xs text-[#5e635e] mt-1 font-mono tabular-nums">
             {lang === 'bn'
               ? `${allGroups.length}টি পরিবার · মোট ${records.length} জন সদস্য সংরক্ষিত`
               : `${allGroups.length} ${allGroups.length === 1 ? 'household' : 'households'} · ${records.length} ${records.length === 1 ? 'member' : 'members'} saved locally`}
@@ -280,9 +300,9 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
           <button
             type="button"
             onClick={() => restoreInputRef.current?.click()}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] px-3.5 py-2 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.7rem] uppercase tracking-[0.06em] font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
           >
-            <Upload className="w-4 h-4" />
+            <Upload className="w-3.5 h-3.5" />
             <span>{lang === 'bn' ? 'রিস্টোর' : 'Restore'}</span>
           </button>
           <input
@@ -301,18 +321,18 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadJsonBackup}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="min-h-[42px] px-3.5 py-2 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.7rem] uppercase tracking-[0.06em] font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
               >
-                <FileJson className="w-4 h-4" />
+                <FileJson className="w-3.5 h-3.5" />
                 <span>{lang === 'bn' ? 'ব্যাকআপ' : 'Backup'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => downloadCensusCsv(records)}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                className="min-h-[42px] px-4 py-2 rounded-[4px] bg-[#1e5a3c] hover:bg-[#174830] text-white font-mono text-[0.72rem] uppercase tracking-[0.06em] font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-3.5 h-3.5" />
                 <span>{t.exportCsv}</span>
               </button>
 
@@ -324,14 +344,14 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                       onClearAll();
                       setConfirmClear(false);
                     }}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    className="min-h-[42px] px-3 py-2 rounded-[4px] bg-rose-700 hover:bg-rose-800 text-white font-mono text-[0.7rem] uppercase tracking-[0.06em] font-bold whitespace-nowrap cursor-pointer transition-colors"
                   >
                     {lang === 'bn' ? 'নিশ্চিত মুছুন' : 'Confirm Clear'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmClear(false)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-medium whitespace-nowrap cursor-pointer"
+                    className="min-h-[42px] px-3 py-2 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.7rem] uppercase tracking-[0.06em] font-medium whitespace-nowrap cursor-pointer transition-colors"
                   >
                     {lang === 'bn' ? 'বাতিল' : 'Cancel'}
                   </button>
@@ -340,9 +360,9 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmClear(true)}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.7rem] uppercase tracking-[0.06em] font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-3.5 h-3.5" />
                   <span>{t.clearList}</span>
                 </button>
               )}
@@ -354,17 +374,17 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
       {backupNotice && (
         <div
           role="status"
-          className={`rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm flex items-center justify-between gap-2 ${
+          className={`rounded-[4px] border px-3.5 py-2.5 text-xs sm:text-sm flex items-center justify-between gap-2 ${
             backupNotice.type === 'error'
-              ? 'border-rose-200 bg-rose-50 text-rose-800'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              ? 'border-rose-300 bg-rose-50 text-rose-900'
+              : 'border-[#1e5a3c]/40 bg-[#ebf3ee] text-[#1a1b1a]'
           }`}
         >
           <span>{backupNotice.text}</span>
           <button
             type="button"
             onClick={() => setBackupNotice(null)}
-            className="text-xs font-medium underline cursor-pointer shrink-0"
+            className="font-mono text-[0.68rem] uppercase tracking-[0.06em] font-bold underline cursor-pointer shrink-0"
           >
             {lang === 'bn' ? 'বন্ধ' : 'Dismiss'}
           </button>
@@ -374,31 +394,33 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
       {/* Search */}
       {records.length > 0 && (
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#5e635e] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.listSearch}
-            className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-[4px] border border-[#d5d7d3] bg-[#faf9f6] focus:bg-white focus:border-[#1e5a3c] focus:ring-1 focus:ring-[#1e5a3c] text-base sm:text-sm text-[#1a1b1a] placeholder:text-[#5e635e]/70 focus:outline-none transition-colors"
           />
         </div>
       )}
 
       {/* Household Groups */}
       {records.length === 0 ? (
-        <div className="py-12 px-4 text-center flex flex-col items-center gap-4">
-          <p className="text-sm text-slate-600 max-w-md">{t.emptyList}</p>
+        <div className="py-12 px-4 text-center flex flex-col items-center gap-4 border border-dashed border-[#d5d7d3] rounded-[4px] bg-[#faf9f6]">
+          <p className="text-sm text-[#5e635e] max-w-md leading-relaxed">
+            {t.emptyList}
+          </p>
           <button
             type="button"
             onClick={onGoToScan}
-            className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium cursor-pointer"
+            className="min-h-[44px] px-5 py-2 rounded-[4px] bg-[#1a1b1a] hover:bg-[#1e5a3c] text-[#f9f8f4] font-mono text-[0.72rem] uppercase tracking-[0.08em] font-bold cursor-pointer transition-colors"
           >
             {t.newScan}
           </button>
         </div>
       ) : filteredGroups.length === 0 ? (
-        <div className="py-10 text-center text-sm text-slate-500">
+        <div className="py-10 text-center text-sm text-[#5e635e] border border-dashed border-[#d5d7d3] rounded-[4px] bg-[#faf9f6]">
           {lang === 'bn' ? 'কোনো মিল পাওয়া যায়নি।' : 'No matching records found.'}
         </div>
       ) : (
@@ -434,17 +456,19 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
             return (
               <article
                 key={group.key}
-                className="rounded-2xl border border-slate-200 bg-slate-50/50 overflow-hidden"
+                className="rounded-[4px] border border-[#d5d7d3] bg-[#faf9f6] overflow-hidden"
               >
                 {/* Household Header */}
-                <div className="px-4 py-3.5 bg-white border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="px-4 py-3.5 bg-white border-b border-[#d5d7d3] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                      <Users className="w-4 h-4 text-emerald-700 shrink-0" />
-                      <span className="truncate">{groupTitle}</span>
+                    <div className="flex items-center gap-2 text-base font-semibold text-[#1a1b1a]">
+                      <Users className="w-4 h-4 text-[#1e5a3c] shrink-0" />
+                      <span className="truncate font-display text-lg font-semibold tracking-[-0.01em]">
+                        {groupTitle}
+                      </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1 tabular-nums">
-                      <span className="font-medium text-emerald-800">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#5e635e] mt-1 font-mono tabular-nums">
+                      <span className="font-bold text-[#1e5a3c]">
                         {group.members.length}{' '}
                         {lang === 'bn'
                           ? 'জন সদস্য'
@@ -455,7 +479,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                       {group.householdCode && leadName && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="truncate max-w-[220px]">
+                          <span className="truncate max-w-[220px] font-sans text-[#1a1b1a]">
                             {leadName}
                           </span>
                         </>
@@ -473,9 +497,9 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                     <button
                       type="button"
                       onClick={() => onLoadFamily(group.members, groupPhotos)}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      className="min-h-[42px] px-4 py-2 rounded-[4px] bg-[#1e5a3c] hover:bg-[#174830] text-white font-mono text-[0.72rem] uppercase tracking-[0.06em] font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                     >
-                      <FolderOpen className="w-4 h-4" />
+                      <FolderOpen className="w-3.5 h-3.5" />
                       <span>
                         {group.members.length > 1
                           ? `${t.openFamilyDeck} (${group.members.length})`
@@ -487,12 +511,12 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopyGroupTsv(group)}
-                        className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        className="min-h-[42px] px-3 py-2 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.7rem] uppercase tracking-[0.06em] font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                       >
                         {isGroupTsvCopied ? (
-                          <Check className="w-4 h-4 text-emerald-700" />
+                          <Check className="w-3.5 h-3.5 text-[#1e5a3c]" />
                         ) : (
-                          <FileSpreadsheet className="w-4 h-4" />
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
                         )}
                         <span>
                           {isGroupTsvCopied ? t.copiedLabel : t.copyFamilyTsv}
@@ -511,14 +535,14 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                             );
                             setConfirmDeleteGroupKey(null);
                           }}
-                          className="min-h-[44px] px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                          className="min-h-[42px] px-3 py-2 rounded-[4px] bg-rose-700 hover:bg-rose-800 text-white font-mono text-[0.7rem] uppercase tracking-[0.06em] font-bold whitespace-nowrap cursor-pointer transition-colors"
                         >
                           {lang === 'bn' ? 'মুছুন' : 'Delete'}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteGroupKey(null)}
-                          className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-medium whitespace-nowrap cursor-pointer"
+                          className="min-h-[42px] px-2.5 py-2 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.7rem] uppercase tracking-[0.06em] font-medium whitespace-nowrap cursor-pointer transition-colors"
                         >
                           {lang === 'bn' ? 'বাতিল' : 'Cancel'}
                         </button>
@@ -539,7 +563,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                         aria-label={
                           lang === 'bn' ? 'পরিবার মুছুন' : 'Delete household'
                         }
-                        className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white hover:border-rose-300 hover:bg-rose-50 text-slate-500 hover:text-rose-700 flex items-center justify-center transition-colors cursor-pointer"
+                        className="min-h-[42px] min-w-[42px] rounded-[4px] border border-[#d5d7d3] bg-white hover:border-rose-300 hover:bg-rose-50 text-[#5e635e] hover:text-rose-700 flex items-center justify-center transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -552,119 +576,119 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                   (groupPhotos.passport ||
                     groupPhotos.home ||
                     groupPhotos.signature) && (
-                    <div className="px-4 py-3 bg-emerald-50/40 border-b border-slate-200 flex flex-wrap items-center gap-3">
-                    {groupPhotos.passport && (
-                      <div className="flex items-center gap-2.5 bg-white border border-slate-200 rounded-xl p-2 pr-3">
-                        <img
-                          src={groupPhotos.passport.dataUrl}
-                          alt="Saved passport"
-                          className="w-10 h-12 rounded object-cover border border-slate-200 bg-slate-50 shrink-0"
-                        />
-                        <div className="text-xs">
-                          <div className="font-semibold text-slate-800">
-                            {lang === 'bn' ? 'পাসপোর্ট ছবি' : 'Passport'}
+                    <div className="px-4 py-3 bg-[#ebf3ee]/60 border-b border-[#d5d7d3] flex flex-wrap items-center gap-3">
+                      {groupPhotos.passport && (
+                        <div className="flex items-center gap-2.5 bg-white border border-[#d5d7d3] rounded-[4px] p-2 pr-3">
+                          <img
+                            src={groupPhotos.passport.dataUrl}
+                            alt="Saved passport"
+                            className="w-10 h-12 rounded-[2px] object-cover border border-[#d5d7d3] bg-[#faf9f6] shrink-0"
+                          />
+                          <div className="text-xs">
+                            <div className="font-semibold text-[#1a1b1a]">
+                              {lang === 'bn' ? 'পাসপোর্ট ছবি' : 'Passport'}
+                            </div>
+                            <div className="text-[#5e635e] font-mono text-[0.68rem] tabular-nums">
+                              {formatBytesKb(groupPhotos.passport.bytes)}
+                            </div>
                           </div>
-                          <div className="text-slate-500 font-mono tabular-nums">
-                            {formatBytesKb(groupPhotos.passport.bytes)}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerImageDownload(
+                                groupPhotos.passport!.dataUrl,
+                                `${photoBaseName}_passport.jpg`
+                              )
+                            }
+                            aria-label={
+                              lang === 'bn'
+                                ? 'পাসপোর্ট ছবি ডাউনলোড'
+                                : 'Download passport photo'
+                            }
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-[4px] bg-[#1e5a3c] hover:bg-[#174830] text-white font-mono text-[0.68rem] uppercase tracking-[0.05em] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            triggerImageDownload(
-                              groupPhotos.passport!.dataUrl,
-                              `${photoBaseName}_passport.jpg`
-                            )
-                          }
-                          aria-label={
-                            lang === 'bn'
-                              ? 'পাসপোর্ট ছবি ডাউনলোড'
-                              : 'Download passport photo'
-                          }
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
-                        </button>
-                      </div>
-                    )}
+                      )}
 
-                    {groupPhotos.home && (
-                      <div className="flex items-center gap-2.5 bg-white border border-slate-200 rounded-xl p-2 pr-3">
-                        <img
-                          src={groupPhotos.home.dataUrl}
-                          alt="Saved home"
-                          className="w-14 h-12 rounded object-cover border border-slate-200 bg-slate-50 shrink-0"
-                        />
-                        <div className="text-xs">
-                          <div className="font-semibold text-slate-800">
-                            {lang === 'bn' ? 'বাড়ির ছবি' : 'Home Photo'}
+                      {groupPhotos.home && (
+                        <div className="flex items-center gap-2.5 bg-white border border-[#d5d7d3] rounded-[4px] p-2 pr-3">
+                          <img
+                            src={groupPhotos.home.dataUrl}
+                            alt="Saved home"
+                            className="w-14 h-12 rounded-[2px] object-cover border border-[#d5d7d3] bg-[#faf9f6] shrink-0"
+                          />
+                          <div className="text-xs">
+                            <div className="font-semibold text-[#1a1b1a]">
+                              {lang === 'bn' ? 'বাড়ির ছবি' : 'Home Photo'}
+                            </div>
+                            <div className="text-[#5e635e] font-mono text-[0.68rem] tabular-nums">
+                              {formatBytesKb(groupPhotos.home.bytes)}
+                            </div>
                           </div>
-                          <div className="text-slate-500 font-mono tabular-nums">
-                            {formatBytesKb(groupPhotos.home.bytes)}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerImageDownload(
+                                groupPhotos.home!.dataUrl,
+                                `${photoBaseName}_home.jpg`
+                              )
+                            }
+                            aria-label={
+                              lang === 'bn'
+                                ? 'বাড়ির ছবি ডাউনলোড'
+                                : 'Download home photo'
+                            }
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-[4px] bg-[#1e5a3c] hover:bg-[#174830] text-white font-mono text-[0.68rem] uppercase tracking-[0.05em] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            triggerImageDownload(
-                              groupPhotos.home!.dataUrl,
-                              `${photoBaseName}_home.jpg`
-                            )
-                          }
-                          aria-label={
-                            lang === 'bn'
-                              ? 'বাড়ির ছবি ডাউনলোড'
-                              : 'Download home photo'
-                          }
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
-                        </button>
-                      </div>
-                    )}
+                      )}
 
-                    {groupPhotos.signature && (
-                      <div className="flex items-center gap-2.5 bg-white border border-slate-200 rounded-xl p-2 pr-3">
-                        <img
-                          src={groupPhotos.signature.dataUrl}
-                          alt="Saved signature"
-                          className="w-20 h-12 rounded object-contain border border-slate-200 bg-white shrink-0"
-                        />
-                        <div className="text-xs">
-                          <div className="font-semibold text-slate-800">
-                            {lang === 'bn' ? 'স্বাক্ষর' : 'Signature'}
+                      {groupPhotos.signature && (
+                        <div className="flex items-center gap-2.5 bg-white border border-[#d5d7d3] rounded-[4px] p-2 pr-3">
+                          <img
+                            src={groupPhotos.signature.dataUrl}
+                            alt="Saved signature"
+                            className="w-20 h-12 rounded-[2px] object-contain border border-[#d5d7d3] bg-white shrink-0"
+                          />
+                          <div className="text-xs">
+                            <div className="font-semibold text-[#1a1b1a]">
+                              {lang === 'bn' ? 'স্বাক্ষর' : 'Signature'}
+                            </div>
+                            <div className="text-[#5e635e] font-mono text-[0.68rem] tabular-nums">
+                              {formatBytesKb(groupPhotos.signature.bytes)}
+                            </div>
                           </div>
-                          <div className="text-slate-500 font-mono tabular-nums">
-                            {formatBytesKb(groupPhotos.signature.bytes)}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerImageDownload(
+                                groupPhotos.signature!.dataUrl,
+                                `${photoBaseName}_signature.jpg`
+                              )
+                            }
+                            aria-label={
+                              lang === 'bn'
+                                ? 'স্বাক্ষর ডাউনলোড'
+                                : 'Download signature'
+                            }
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-[4px] bg-[#1e5a3c] hover:bg-[#174830] text-white font-mono text-[0.68rem] uppercase tracking-[0.05em] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            triggerImageDownload(
-                              groupPhotos.signature!.dataUrl,
-                              `${photoBaseName}_signature.jpg`
-                            )
-                          }
-                          aria-label={
-                            lang === 'bn'
-                              ? 'স্বাক্ষর ডাউনলোড'
-                              : 'Download signature'
-                          }
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  )}
 
                 {/* Member Rows */}
-                <div className="divide-y divide-slate-200 px-4">
+                <div className="divide-y divide-[#d5d7d3]/60 px-4">
                   {group.members.map((rec, idx) => {
                     const dob =
                       formatDobVariants(rec.dateOfBirth)?.slash ??
@@ -672,56 +696,86 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                     const docLabel =
                       t.docBadges[rec.documentType] ?? t.docBadges.OTHER;
                     const isCopied = copiedRowId === rec.id;
+                    const idSnippetUrl = savedRecordSnippets[rec.id]?.idNumber;
 
                     return (
                       <div
                         key={rec.id}
                         className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm sm:text-base font-medium text-slate-900 truncate">
-                            <span className="text-slate-400 font-mono text-xs mr-1.5 tabular-nums">
-                              {idx + 1}.
-                            </span>
-                            {rec.nameEn || rec.nameBn || 'Unnamed Record'}
-                            {rec.nameEn && rec.nameBn ? (
-                              <span className="font-normal text-slate-600 ml-2">
-                                ({rec.nameBn})
+                        <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                          {idSnippetUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setZoomedSnippet({
+                                  label: `${rec.nameEn || rec.nameBn || t.fieldLabels.idNumber} · ${docLabel}`,
+                                  url: idSnippetUrl,
+                                })
+                              }
+                              title={
+                                lang === 'bn'
+                                  ? 'বড় করে দেখতে ট্যাপ করুন'
+                                  : 'Tap to enlarge'
+                              }
+                              className="shrink-0 self-start sm:self-center rounded-[3px] border border-[#d5d7d3] bg-white hover:border-[#1e5a3c] px-1.5 py-1 flex items-center justify-center overflow-hidden transition-colors cursor-pointer"
+                            >
+                              <img
+                                src={idSnippetUrl}
+                                alt={`${docLabel} number crop`}
+                                className="h-8 w-auto max-w-[130px] object-contain"
+                              />
+                            </button>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm sm:text-base font-medium text-[#1a1b1a] truncate">
+                              <span className="text-[#5e635e] font-mono text-xs mr-1.5 tabular-nums">
+                                {idx + 1}.
                               </span>
-                            ) : null}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1 tabular-nums">
-                            {rec.relationship && (
-                              <>
-                                <span className="font-medium text-slate-700">
-                                  {rec.relationship}
+                              {rec.nameEn || rec.nameBn || 'Unnamed Record'}
+                              {rec.nameEn && rec.nameBn ? (
+                                <span className="font-normal text-[#5e635e] ml-2">
+                                  ({rec.nameBn})
                                 </span>
-                                <span aria-hidden="true">·</span>
-                              </>
-                            )}
-                            <span className="font-medium text-emerald-800">
-                              {docLabel}
-                            </span>
-                            {rec.idNumber && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono text-slate-700">
-                                  {rec.idNumber}
-                                </span>
-                              </>
-                            )}
-                            {dob && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono">{dob}</span>
-                              </>
-                            )}
-                            {rec.mobile && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono">{rec.mobile}</span>
-                              </>
-                            )}
+                              ) : null}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-[#5e635e] mt-1 tabular-nums">
+                              {rec.relationship && (
+                                <>
+                                  <span className="font-medium text-[#1a1b1a]">
+                                    {rec.relationship}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              )}
+                              <span className="font-mono text-[0.68rem] uppercase tracking-[0.05em] font-bold text-[#1e5a3c]">
+                                {docLabel}
+                              </span>
+                              {rec.idNumber && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono text-[#1a1b1a] tabular-nums">
+                                    {rec.idNumber}
+                                  </span>
+                                </>
+                              )}
+                              {dob && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums">
+                                    {dob}
+                                  </span>
+                                </>
+                              )}
+                              {rec.mobile && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums">
+                                    {rec.mobile}
+                                  </span>
+                                </>
+                              )}
+                            </div>
                           </div>
                         </div>
 
@@ -730,7 +784,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                             <button
                               type="button"
                               onClick={() => onLoadRecord(rec, groupPhotos)}
-                              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                              className="min-h-[38px] px-3 py-1.5 rounded-[4px] bg-[#1a1b1a] hover:bg-[#1e5a3c] text-[#f9f8f4] font-mono text-[0.68rem] uppercase tracking-[0.06em] font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                             >
                               <FolderOpen className="w-3.5 h-3.5" />
                               <span>
@@ -742,10 +796,10 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                           <button
                             type="button"
                             onClick={() => handleCopyRow(rec)}
-                            className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                            className="min-h-[38px] px-3 py-1.5 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.68rem] uppercase tracking-[0.06em] font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                           >
                             {isCopied ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-700" />
+                              <Check className="w-3.5 h-3.5 text-[#1e5a3c]" />
                             ) : (
                               <Copy className="w-3.5 h-3.5" />
                             )}
@@ -757,7 +811,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
                               type="button"
                               onClick={() => onDeleteRecord(rec.id)}
                               aria-label="Delete record"
-                              className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 bg-white hover:border-rose-300 hover:bg-rose-50 text-slate-500 hover:text-rose-700 flex items-center justify-center transition-colors cursor-pointer"
+                              className="min-h-[38px] min-w-[38px] rounded-[4px] border border-[#d5d7d3] bg-white hover:border-rose-300 hover:bg-rose-50 text-[#5e635e] hover:text-rose-700 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -770,6 +824,39 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {zoomedSnippet && (
+        <div
+          className="fixed inset-0 z-50 bg-[#1a1b1a]/80 flex items-center justify-center p-4"
+          onClick={() => setZoomedSnippet(null)}
+        >
+          <div
+            className="bg-white border border-[#1a1b1a] rounded-[6px] max-w-2xl w-full overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#d5d7d3] bg-[#f9f8f4]">
+              <h3 className="font-mono text-xs uppercase tracking-[0.08em] font-bold text-[#1a1b1a] truncate pr-2">
+                {zoomedSnippet.label}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setZoomedSnippet(null)}
+                aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close preview'}
+                className="min-h-[36px] min-w-[36px] rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 sm:p-6 flex items-center justify-center bg-white">
+              <img
+                src={zoomedSnippet.url}
+                alt={zoomedSnippet.label}
+                className="w-full max-h-[60vh] object-contain rounded-[3px] border border-[#d5d7d3]"
+              />
+            </div>
+          </div>
         </div>
       )}
     </section>

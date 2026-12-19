@@ -53,6 +53,7 @@ export interface CensusRecord extends ExtractedPerson {
   relationship: RelationshipType;
   mobile: string;
   notes: string;
+  fieldSnippets?: Partial<Record<SnippetKey, string>>;
 }
 
 export type PhotoScanState = 'pending' | 'scanning' | 'done' | 'error';

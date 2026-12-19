@@ -48,15 +48,18 @@ export const QuickGuide: React.FC<QuickGuideProps> = ({ lang, onStartScan }) => 
       ];
 
   return (
-    <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
+    <section className="bg-white border border-[#d5d7d3] rounded-[6px] p-6 sm:p-8 flex flex-col gap-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#d5d7d3]">
         <div>
-          <h2 className="text-xl font-semibold text-slate-900">
+          <div className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#1e5a3c] font-bold mb-1">
+            {isBn ? 'মাঠ পর্যায়ের নির্দেশিকা' : 'Field Manual'}
+          </div>
+          <h2 className="font-display text-2xl font-semibold text-[#1a1b1a]">
             {isBn
               ? 'সরকারি ট্যাবলেটে দ্রুত কাজ করার নিয়ম'
               : 'Field Guide for Multi-Member Family Scans'}
           </h2>
-          <p className="text-sm text-slate-600 mt-1">
+          <p className="text-[0.88rem] text-[#5e635e] mt-1">
             {isBn
               ? 'কোনো এক্সটার্নাল অ্যাপ ছাড়াই পুরো পরিবারের এনআইডি ও জন্ম নিবন্ধন এন্ট্রি করার পদ্ধতি।'
               : 'Practical workflow for Family Card 2026 households on restricted tablets.'}
@@ -65,22 +68,22 @@ export const QuickGuide: React.FC<QuickGuideProps> = ({ lang, onStartScan }) => 
         <button
           type="button"
           onClick={onStartScan}
-          className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold whitespace-nowrap cursor-pointer"
+          className="min-h-[40px] px-5 py-2 rounded-[4px] bg-[#1a1b1a] hover:bg-[#1e5a3c] text-[#f9f8f4] font-mono text-[0.72rem] uppercase tracking-[0.08em] font-bold whitespace-nowrap cursor-pointer transition-colors"
         >
           {isBn ? 'স্ক্যান শুরু করুন' : 'Back to Scanner'}
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {steps.map((step) => (
           <div
             key={step.title}
-            className="p-5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col gap-2"
+            className="p-5 rounded-[4px] border border-[#d5d7d3] bg-[#faf9f6] flex flex-col gap-2"
           >
-            <h3 className="text-base font-semibold text-slate-900">
+            <h3 className="font-display text-lg font-semibold text-[#1a1b1a]">
               {step.title}
             </h3>
-            <p className="text-sm text-slate-600 leading-relaxed">{step.body}</p>
+            <p className="text-sm text-[#5e635e] leading-relaxed">{step.body}</p>
           </div>
         ))}
       </div>

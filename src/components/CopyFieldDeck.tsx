@@ -308,21 +308,21 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
 
   if (isExtracting && members.length === 0) {
     return (
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <div className="h-6 w-44 bg-slate-200 rounded animate-pulse" />
-          <div className="h-5 w-24 bg-slate-100 rounded animate-pulse" />
+      <section className="flex-1 bg-white border border-[#d5d7d3] rounded-[6px] p-6 sm:p-8 flex flex-col gap-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+        <div className="flex items-center justify-between border-b border-[#d5d7d3] pb-3">
+          <div className="h-6 w-48 bg-[#ebf3ee] rounded-[3px] animate-pulse" />
+          <div className="h-5 w-24 bg-[#f9f8f4] rounded-[3px] animate-pulse" />
         </div>
         <div className="flex gap-2">
-          <div className="h-11 w-28 bg-slate-100 rounded-xl animate-pulse" />
-          <div className="h-11 w-28 bg-slate-100 rounded-xl animate-pulse" />
-          <div className="h-11 w-28 bg-slate-100 rounded-xl animate-pulse" />
+          <div className="h-10 w-28 bg-[#f9f8f4] border border-[#d5d7d3] rounded-[4px] animate-pulse" />
+          <div className="h-10 w-28 bg-[#f9f8f4] border border-[#d5d7d3] rounded-[4px] animate-pulse" />
+          <div className="h-10 w-28 bg-[#f9f8f4] border border-[#d5d7d3] rounded-[4px] animate-pulse" />
         </div>
         <div className="flex flex-col gap-3">
           {Array.from({ length: 5 }).map((_, idx) => (
             <div
               key={idx}
-              className="h-16 w-full rounded-xl bg-slate-100 animate-pulse"
+              className="h-14 w-full rounded-[4px] bg-[#faf9f6] border border-[#d5d7d3]/60 animate-pulse"
             />
           ))}
         </div>
@@ -332,14 +332,14 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
 
   if (!activeMember) {
     return (
-      <section className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center text-center min-h-[380px]">
-        <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center mb-4">
-          <ScanText className="w-6 h-6" />
+      <section className="flex-1 bg-white border border-[#d5d7d3] rounded-[6px] p-8 flex flex-col items-center justify-center text-center min-h-[360px] shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+        <div className="w-[58px] h-[58px] rounded-full border border-[#1e5a3c] bg-[#ebf3ee] text-[#1e5a3c] flex items-center justify-center mb-4">
+          <ScanText className="w-6 h-6" strokeWidth={1.8} />
         </div>
-        <h2 className="text-lg font-semibold text-slate-900 mb-2">
+        <h2 className="font-display text-[1.45rem] font-semibold text-[#1a1b1a] mb-1.5">
           {t.deckEmptyTitle}
         </h2>
-        <p className="text-sm text-slate-600 max-w-md leading-relaxed">
+        <p className="text-[0.85rem] text-[#5e635e] max-w-[440px] leading-[1.5]">
           {t.deckEmptyDesc}
         </p>
       </section>
@@ -436,16 +436,16 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
   };
 
   return (
-    <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col gap-5">
+    <section className="flex-1 bg-white border border-[#d5d7d3] rounded-[6px] p-5 sm:p-6 flex flex-col gap-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
       {/* Shared Family Header & Household Holding Code */}
-      <div className="flex flex-col gap-3 pb-4 border-b border-slate-200">
+      <div className="flex flex-col gap-3 pb-4 border-b border-[#d5d7d3]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="font-display text-xl font-semibold text-[#1a1b1a] leading-tight">
               {t.deckTitle}
             </h2>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5 tabular-nums">
-              <span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#5e635e] mt-1 tabular-nums">
+              <span className="font-mono text-[0.7rem]">
                 {members.length}{' '}
                 {lang === 'bn' ? 'জন সদস্য' : members.length === 1 ? 'member' : 'members'}
               </span>
@@ -461,7 +461,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                     documentType: e.target.value as DocumentType,
                   })
                 }
-                className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-2 py-0.5 text-xs font-medium text-emerald-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer"
+                className="rounded-[3px] border border-[#1e5a3c]/40 bg-[#ebf3ee] px-2 py-0.5 font-mono text-[0.7rem] font-bold text-[#1e5a3c] focus:outline-none focus:ring-1 focus:ring-[#1e5a3c] cursor-pointer"
               >
                 <option value="NID_SMART">{t.docBadges.NID_SMART}</option>
                 <option value="NID_OLD">{t.docBadges.NID_OLD}</option>
@@ -471,7 +471,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 <option value="OTHER">{t.docBadges.OTHER}</option>
               </select>
               <span aria-hidden="true">·</span>
-              <span>
+              <span className="font-mono text-[0.7rem]">
                 {copiedCount}/{nonEmptyCount} {t.fieldsCopiedOf}
               </span>
             </div>
@@ -482,10 +482,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
               type="button"
               onClick={() => setShowDeckPrefs((prev) => !prev)}
               aria-expanded={showDeckPrefs}
-              className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1.5 rounded-[4px] border font-mono text-[0.68rem] uppercase tracking-[0.04em] flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 showDeckPrefs
-                  ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
-                  : 'border-slate-200 hover:bg-slate-50 text-slate-600'
+                  ? 'border-[#1e5a3c] bg-[#ebf3ee] text-[#1e5a3c] font-bold'
+                  : 'border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#5e635e] hover:text-[#1a1b1a]'
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -497,7 +497,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
               onClick={() =>
                 onUpdateMember({ ...activeMember, copiedKeys: {} })
               }
-              className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="min-h-[36px] px-3 py-1.5 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] font-mono text-[0.68rem] uppercase tracking-[0.04em] text-[#5e635e] hover:text-[#1a1b1a] flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>{t.resetMarks}</span>
@@ -506,9 +506,9 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
         </div>
 
         {showDeckPrefs && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col gap-3">
+          <div className="rounded-[4px] border border-[#d5d7d3] bg-[#faf9f6] p-3.5 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-800">
+              <div className="font-mono text-[0.7rem] uppercase tracking-[0.06em] font-bold text-[#1a1b1a]">
                 {lang === 'bn'
                   ? 'পোর্টাল অনুযায়ী কপি ক্রম ও ডিফল্ট ফরম্যাট'
                   : 'Custom Copy Sequence & Default Formats'}
@@ -516,7 +516,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
               <button
                 type="button"
                 onClick={() => setCopyPrefs(DEFAULT_COPY_PREFS)}
-                className="text-xs font-medium text-slate-600 hover:text-slate-900 underline cursor-pointer"
+                className="text-xs font-medium text-[#5e635e] hover:text-[#1a1b1a] underline decoration-[#1e5a3c] cursor-pointer"
               >
                 {lang === 'bn' ? 'ডিফল্ট ফিরিয়ে আনুন' : 'Reset Default'}
               </button>
@@ -524,7 +524,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-mono uppercase tracking-[0.04em] text-[#5e635e] mb-1">
                   {lang === 'bn'
                     ? 'ইংরেজি নামের ডিফল্ট কপি'
                     : 'Default Name (EN) Copy'}
@@ -537,7 +537,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                       nameEnFormat: e.target.value as NameEnFormat,
                     }))
                   }
-                  className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[38px] rounded-[4px] border border-[#d5d7d3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1a1b1a] focus:outline-none focus:border-[#1e5a3c] focus:ring-1 focus:ring-[#1e5a3c]"
                 >
                   <option value="as_is">
                     {lang === 'bn' ? 'কার্ডে যেমন আছে (As-is)' : 'As-is (Extracted)'}
@@ -548,7 +548,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-mono uppercase tracking-[0.04em] text-[#5e635e] mb-1">
                   {lang === 'bn'
                     ? 'জন্ম তারিখের ডিফল্ট কপি'
                     : 'Default Date of Birth Copy'}
@@ -561,7 +561,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                       dobFormat: e.target.value as DobFormat,
                     }))
                   }
-                  className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[38px] rounded-[4px] border border-[#d5d7d3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1a1b1a] focus:outline-none focus:border-[#1e5a3c] focus:ring-1 focus:ring-[#1e5a3c]"
                 >
                   <option value="slash">DD/MM/YYYY</option>
                   <option value="dash">DD-MM-YYYY</option>
@@ -571,7 +571,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
             </div>
 
             <div>
-              <p className="text-[11px] text-slate-500 mb-2">
+              <p className="text-[11px] text-[#5e635e] mb-2">
                 {lang === 'bn'
                   ? 'তীর চিহ্ন দিয়ে ঘরের ক্রম ঠিক করুন এবং "পরবর্তীটি কপি" বোতামে কোন কোন ঘর থাকবে তা টিক দিন।'
                   : 'Reorder fields to match your portal form and choose which fields appear in "Copy Next".'}
@@ -580,16 +580,16 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 {copyPrefs.fieldOrder.map((key, idx) => (
                   <div
                     key={key}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                    className="flex items-center justify-between gap-2 rounded-[4px] border border-[#d5d7d3] bg-white px-2.5 py-1.5"
                   >
                     <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={copyPrefs.enabledSequenceKeys[key]}
                         onChange={() => toggleFieldInSequence(key)}
-                        className="w-4 h-4 accent-emerald-700 rounded cursor-pointer shrink-0"
+                        className="w-4 h-4 accent-[#1e5a3c] rounded-[2px] cursor-pointer shrink-0"
                       />
-                      <span className="text-xs font-medium text-slate-800 truncate">
+                      <span className="text-xs font-medium text-[#1a1b1a] truncate">
                         {t.fieldLabels[key]}
                       </span>
                     </label>
@@ -599,7 +599,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                         onClick={() => moveFieldInOrder(key, -1)}
                         disabled={idx === 0}
                         aria-label={`Move ${t.fieldLabels[key]} up`}
-                        className="min-h-[28px] min-w-[28px] rounded border border-slate-200 hover:bg-slate-100 text-slate-600 disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                        className="min-h-[34px] min-w-[34px] sm:min-h-[28px] sm:min-w-[28px] rounded-[3px] border border-[#d5d7d3] hover:border-[#1a1b1a] text-[#5e635e] hover:text-[#1a1b1a] disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
                       >
                         <ArrowUp className="w-3.5 h-3.5" />
                       </button>
@@ -608,7 +608,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                         onClick={() => moveFieldInOrder(key, 1)}
                         disabled={idx === copyPrefs.fieldOrder.length - 1}
                         aria-label={`Move ${t.fieldLabels[key]} down`}
-                        className="min-h-[28px] min-w-[28px] rounded border border-slate-200 hover:bg-slate-100 text-slate-600 disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                        className="min-h-[34px] min-w-[34px] sm:min-h-[28px] sm:min-w-[28px] rounded-[3px] border border-[#d5d7d3] hover:border-[#1a1b1a] text-[#5e635e] hover:text-[#1a1b1a] disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
@@ -624,7 +624,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
         <div>
           <label
             htmlFor="shared-household-code"
-            className="block text-xs font-medium text-slate-600 mb-1"
+            className="block font-mono text-[0.68rem] uppercase tracking-[0.06em] text-[#5e635e] mb-1"
           >
             {t.householdCode}
           </label>
@@ -634,7 +634,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
             value={householdCode}
             onChange={(e) => onHouseholdCodeChange(e.target.value)}
             placeholder="e.g. W4-H102"
-            className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="w-full min-h-[42px] rounded-[4px] border border-[#d5d7d3] bg-[#faf9f6] focus:bg-white focus:border-[#1e5a3c] px-3.5 py-2 text-sm text-[#1a1b1a] font-mono focus:outline-none focus:ring-1 focus:ring-[#1e5a3c]"
           />
         </div>
       </div>
@@ -678,10 +678,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
             return (
               <div
                 key={m.localId}
-                className={`inline-flex items-center rounded-xl border transition-colors shrink-0 ${
+                className={`inline-flex items-center rounded-[4px] border transition-colors shrink-0 ${
                   isActive
-                    ? 'bg-slate-900 border-slate-900 text-white'
-                    : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                    ? 'bg-[#1a1b1a] border-[#1a1b1a] text-[#f9f8f4]'
+                    : 'bg-[#f9f8f4] border-[#d5d7d3] text-[#1a1b1a] hover:border-[#1a1b1a]'
                 }`}
               >
                 <button
@@ -689,7 +689,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => onSelectMember(m.localId)}
-                  className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-medium flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                  className="min-h-[40px] px-3 py-1.5 text-xs sm:text-sm font-medium flex items-center gap-2 whitespace-nowrap cursor-pointer"
                 >
                   <span className="tabular-nums">
                     {idx + 1}. {shortName}
@@ -697,18 +697,18 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                   {mHasWarning && (
                     <AlertTriangle
                       className={`w-3.5 h-3.5 shrink-0 ${
-                        isActive ? 'text-amber-300' : 'text-amber-600'
+                        isActive ? 'text-amber-300' : 'text-amber-700'
                       }`}
                       aria-label="Needs review"
                     />
                   )}
                   <span
-                    className={`text-[11px] font-mono tabular-nums ${
+                    className={`text-[10px] font-mono tabular-nums ${
                       isActive
-                        ? 'text-emerald-300'
+                        ? 'text-[#a3d9bc]'
                         : allDone
-                          ? 'text-emerald-700'
-                          : 'text-slate-500'
+                          ? 'text-[#1e5a3c]'
+                          : 'text-[#5e635e]'
                     }`}
                   >
                     {mCopied}/{mTotal}
@@ -720,10 +720,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                     type="button"
                     onClick={() => onRemoveMember(m.localId)}
                     aria-label={`Remove member ${idx + 1}`}
-                    className={`min-h-[44px] px-2 flex items-center justify-center rounded-r-xl transition-colors cursor-pointer ${
+                    className={`min-h-[40px] px-2 flex items-center justify-center rounded-r-[4px] transition-colors cursor-pointer ${
                       isActive
-                        ? 'text-slate-300 hover:text-white'
-                        : 'text-slate-400 hover:text-rose-700'
+                        ? 'text-[#d5d7d3] hover:text-white'
+                        : 'text-[#5e635e] hover:text-rose-700'
                     }`}
                   >
                     <X className="w-3.5 h-3.5" />
@@ -736,7 +736,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
       )}
 
       {/* One-Tap Sequential Copy Next Bar */}
-      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="rounded-[4px] border border-[#1e5a3c]/40 bg-[#ebf3ee] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0 flex items-center gap-3">
           {nextFieldKey &&
             (() => {
@@ -752,7 +752,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                       url: nextCrop,
                     })
                   }
-                  className="shrink-0 rounded-lg border border-emerald-200 bg-white overflow-hidden cursor-pointer"
+                  className="shrink-0 rounded-[3px] border border-[#1e5a3c]/40 bg-white overflow-hidden cursor-pointer"
                 >
                   <img
                     src={nextCrop}
@@ -765,16 +765,16 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
           <div className="min-w-0">
             {nextFieldKey ? (
               <>
-                <div className="text-xs font-medium text-emerald-800">
+                <div className="font-mono text-[0.68rem] uppercase tracking-[0.06em] font-bold text-[#1e5a3c]">
                   {t.copyNextBtn}: {t.fieldLabels[nextFieldKey]}
                   {nextFormatBadge ? ` · ${nextFormatBadge}` : ''}
                 </div>
-                <div className="text-sm font-semibold text-slate-900 truncate mt-0.5 font-mono">
+                <div className="text-sm font-semibold text-[#1a1b1a] truncate mt-0.5 font-mono">
                   {nextFieldValue}
                 </div>
               </>
             ) : (
-              <div className="text-sm font-medium text-emerald-900">
+              <div className="text-sm font-medium text-[#1e5a3c]">
                 {t.allCopiedHint} ✓
               </div>
             )}
@@ -788,26 +788,26 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
               onClick={() =>
                 handleCopy(activeMember, nextFieldKey, nextFieldValue)
               }
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              className="min-h-[42px] px-4 py-2 rounded-[4px] bg-[#1e5a3c] hover:bg-[#174830] text-white font-mono text-[0.72rem] uppercase tracking-[0.08em] font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer"
             >
-              <Copy className="w-4 h-4" />
+              <Copy className="w-3.5 h-3.5" />
               <span>{t.copyNextBtn}</span>
             </button>
           ) : nextMember ? (
             <button
               type="button"
               onClick={() => onSelectMember(nextMember.localId)}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              className="min-h-[42px] px-4 py-2 rounded-[4px] bg-[#1a1b1a] hover:bg-[#1e5a3c] text-[#f9f8f4] font-mono text-[0.72rem] uppercase tracking-[0.08em] font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <span>{t.nextMemberBtn}</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
           ) : null}
         </div>
       </div>
 
       {activeMember.confidenceNote && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs sm:text-sm text-amber-900">
+        <div className="rounded-[4px] border border-amber-300 bg-amber-50/70 px-3.5 py-2.5 text-xs sm:text-sm text-amber-950">
           {activeMember.confidenceNote}
         </div>
       )}
@@ -815,10 +815,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
       {activeDuplicateSaved && (
         <div
           role="status"
-          className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+          className="rounded-[4px] border border-amber-400 bg-amber-50/80 px-3.5 py-2.5 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
         >
           <div className="flex items-start gap-2 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
             <span>
               {lang === 'bn'
                 ? `এই আইডি নম্বরটি ইতোমধ্যে সংরক্ষিত আছে: ${activeDuplicateSaved.nameEn || activeDuplicateSaved.nameBn || 'সংরক্ষিত সদস্য'}${activeDuplicateSaved.householdCode ? ` (হোল্ডিং ${activeDuplicateSaved.householdCode})` : ''}।`
@@ -832,7 +832,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
               setBatchFlash('updated_one');
               setTimeout(() => setBatchFlash(null), 1600);
             }}
-            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-900 hover:bg-amber-950 text-white text-xs font-semibold whitespace-nowrap shrink-0 self-start sm:self-center cursor-pointer"
+            className="min-h-[34px] px-3 py-1.5 rounded-[3px] bg-amber-900 hover:bg-amber-950 text-white font-mono text-[0.68rem] uppercase font-bold whitespace-nowrap shrink-0 self-start sm:self-center cursor-pointer"
           >
             {lang === 'bn' ? 'আগেরটি হালনাগাদ করুন' : 'Update Existing'}
           </button>
@@ -842,9 +842,9 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
       {activeDuplicateInBatch && (
         <div
           role="status"
-          className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs sm:text-sm text-amber-950 flex items-center gap-2"
+          className="rounded-[4px] border border-amber-400 bg-amber-50/80 px-3.5 py-2.5 text-xs sm:text-sm text-amber-950 flex items-center gap-2"
         >
-          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+          <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0" />
           <span>
             {lang === 'bn'
               ? `সতর্কতা: চলতি পরিবারের অন্য এক সদস্যের সাথেও এই আইডি নম্বর (${activeDuplicateInBatch.nameEn || activeDuplicateInBatch.nameBn || 'অন্য ট্যাব'}) মিলে যাচ্ছে।`
@@ -854,7 +854,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
       )}
 
       {/* Active Member Field Rows */}
-      <div className="flex flex-col divide-y divide-slate-100">
+      <div className="flex flex-col divide-y divide-[#d5d7d3]/60">
         {populatedFields.map(({ key, mono, multiline }) => {
           const val = activeMember[key] ?? '';
           const primaryCopyVal = formatCopyValue(key, val, copyPrefs);
@@ -898,17 +898,17 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor={`field-${activeMember.localId}-${key}`}
-                  className="text-xs font-medium text-slate-600"
+                  className="font-mono text-[0.68rem] uppercase tracking-[0.06em] font-bold text-[#5e635e]"
                 >
                   {t.fieldLabels[key]}
                   {formatBadge && (
-                    <span className="ml-1.5 text-[11px] font-mono text-emerald-700">
+                    <span className="ml-1.5 text-[0.65rem] text-[#1e5a3c]">
                       · {formatBadge}
                     </span>
                   )}
                 </label>
                 {isCopied && (
-                  <span className="text-xs font-medium text-emerald-700">
+                  <span className="font-mono text-[0.68rem] font-bold text-[#1e5a3c]">
                     {t.copiedLabel} ✓
                   </span>
                 )}
@@ -929,7 +929,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                         ? 'বড় করে দেখতে ট্যাপ করুন'
                         : 'Tap to enlarge'
                     }
-                    className={`sm:w-44 md:w-52 shrink-0 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 hover:border-emerald-400 px-1.5 py-1 flex items-center justify-center overflow-hidden transition-colors cursor-pointer ${
+                    className={`sm:w-44 md:w-52 shrink-0 min-h-[44px] rounded-[4px] border border-[#d5d7d3] bg-[#faf9f6] hover:border-[#1e5a3c] px-1.5 py-1 flex items-center justify-center overflow-hidden transition-colors cursor-pointer ${
                       multiline ? 'max-h-20' : 'max-h-14'
                     }`}
                   >
@@ -970,10 +970,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                           [key]: nextVal,
                         });
                       }}
-                      className={`flex-1 min-w-0 rounded-xl border px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 ${
+                      className={`flex-1 min-w-0 rounded-[4px] border px-3 py-2 text-sm text-[#1a1b1a] focus:outline-none focus:ring-1 ${
                         fieldWarning
-                          ? 'border-amber-400 bg-amber-50/40 focus:bg-white focus:ring-amber-500'
-                          : 'border-slate-200 bg-slate-50 focus:bg-white focus:ring-emerald-600'
+                          ? 'border-amber-500 bg-amber-50/40 focus:bg-white focus:ring-amber-600'
+                          : 'border-[#d5d7d3] bg-[#faf9f6] focus:bg-white focus:border-[#1e5a3c] focus:ring-[#1e5a3c]'
                       }`}
                     />
                   ) : (
@@ -1002,10 +1002,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                           [key]: nextVal,
                         });
                       }}
-                      className={`flex-1 min-w-0 min-h-[48px] rounded-xl border px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 ${
+                      className={`flex-1 min-w-0 min-h-[44px] rounded-[4px] border px-3.5 py-2 text-[0.95rem] text-[#1a1b1a] focus:outline-none focus:ring-1 ${
                         fieldWarning
-                          ? 'border-amber-400 bg-amber-50/40 focus:bg-white focus:ring-amber-500'
-                          : 'border-slate-200 bg-slate-50 focus:bg-white focus:ring-emerald-600'
+                          ? 'border-amber-500 bg-amber-50/40 focus:bg-white focus:ring-amber-600'
+                          : 'border-[#d5d7d3] bg-[#faf9f6] focus:bg-white focus:border-[#1e5a3c] focus:ring-[#1e5a3c]'
                       } ${
                         mono ? 'font-mono tabular-nums tracking-tight' : ''
                       }`}
@@ -1016,26 +1016,29 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                     type="button"
                     onClick={() => handleCopy(activeMember, key, primaryCopyVal)}
                     disabled={!val.trim()}
-                    className={`min-h-[48px] min-w-[92px] px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    aria-label={`${isFlashing ? t.copiedLabel : t.copyBtn} ${t.fieldLabels[key]}`}
+                    className={`min-h-[44px] min-w-[48px] sm:min-w-[88px] px-3 sm:px-3.5 rounded-[4px] font-mono text-[0.72rem] uppercase tracking-[0.06em] font-bold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                       isFlashing
-                        ? 'bg-emerald-700 text-white'
+                        ? 'bg-[#1e5a3c] text-white'
                         : isCopied
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
-                          : 'bg-slate-900 hover:bg-slate-800 text-white'
+                          ? 'bg-[#ebf3ee] text-[#1e5a3c] border border-[#1e5a3c]/40 hover:bg-[#d9e9df]'
+                          : 'bg-[#1a1b1a] hover:bg-[#1e5a3c] text-[#f9f8f4]'
                     }`}
                   >
                     {isFlashing || isCopied ? (
-                      <Check className="w-4 h-4" />
+                      <Check className="w-3.5 h-3.5 shrink-0" />
                     ) : (
-                      <Copy className="w-4 h-4" />
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
                     )}
-                    <span>{isFlashing ? t.copiedLabel : t.copyBtn}</span>
+                    <span className="hidden sm:inline">
+                      {isFlashing ? t.copiedLabel : t.copyBtn}
+                    </span>
                   </button>
                 </div>
               </div>
 
               {fieldWarning && (
-                <div className="text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
                   <p className="flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-700" />
                     <span>{fieldWarning}</span>
@@ -1049,7 +1052,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                           [key]: fixedBanglaVal,
                         })
                       }
-                      className="min-h-[28px] px-2.5 py-0.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[32px] px-2.5 py-1 rounded-[3px] border border-amber-400 bg-white hover:bg-amber-100 text-amber-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {lang === 'bn'
                         ? `ঃ ঠিক করুন → ${fixedBanglaVal}`
@@ -1071,7 +1074,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                         val.toUpperCase()
                       )
                     }
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-1 rounded-[3px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] font-mono text-[0.68rem] text-[#1a1b1a] cursor-pointer"
                   >
                     {activeMember.copiedKeys['nameEn_upper'] ? '✓ ' : ''}
                     UPPERCASE
@@ -1085,7 +1088,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                         toTitleCase(val)
                       )
                     }
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-1 rounded-[3px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] font-mono text-[0.68rem] text-[#1a1b1a] cursor-pointer"
                   >
                     {activeMember.copiedKeys['nameEn_title'] ? '✓ ' : ''}
                     Title Case
@@ -1104,7 +1107,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                         cleanIdDigits(val)
                       )
                     }
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-1 rounded-[3px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] font-mono text-[0.68rem] text-[#1a1b1a] cursor-pointer"
                   >
                     {activeMember.copiedKeys['idNumber_digits'] ? '✓ ' : ''}
                     {cleanIdDigits(val)} ({cleanIdDigits(val).length} digits)
@@ -1123,7 +1126,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                           idNumber: legacyNid17,
                         })
                       }
-                      className="min-h-[36px] px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-mono font-semibold text-amber-950 cursor-pointer"
+                      className="min-h-[30px] px-2.5 py-1 rounded-[3px] border border-amber-400 bg-amber-50 hover:bg-amber-100 font-mono text-[0.68rem] font-bold text-amber-950 cursor-pointer"
                     >
                       {lang === 'bn'
                         ? `+ জন্ম সাল যোগ করুন: ${legacyNid17} (১৭ ডিজিট)`
@@ -1144,7 +1147,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                         dobVariants.slash
                       )
                     }
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-1 rounded-[3px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] font-mono text-[0.68rem] text-[#1a1b1a] cursor-pointer"
                   >
                     {activeMember.copiedKeys['dob_slash'] ? '✓ ' : ''}
                     {dobVariants.slash}
@@ -1154,7 +1157,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                     onClick={() =>
                       handleCopy(activeMember, 'dob_dash', dobVariants.dash)
                     }
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-1 rounded-[3px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] font-mono text-[0.68rem] text-[#1a1b1a] cursor-pointer"
                   >
                     {activeMember.copiedKeys['dob_dash'] ? '✓ ' : ''}
                     {dobVariants.dash}
@@ -1164,7 +1167,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                     onClick={() =>
                       handleCopy(activeMember, 'dob_day', dobVariants.day)
                     }
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-1 rounded-[3px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] font-mono text-[0.68rem] text-[#1a1b1a] cursor-pointer"
                   >
                     {activeMember.copiedKeys['dob_day'] ? '✓ ' : ''}DD:{' '}
                     {dobVariants.day}
@@ -1174,7 +1177,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                     onClick={() =>
                       handleCopy(activeMember, 'dob_month', dobVariants.month)
                     }
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-1 rounded-[3px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] font-mono text-[0.68rem] text-[#1a1b1a] cursor-pointer"
                   >
                     {activeMember.copiedKeys['dob_month'] ? '✓ ' : ''}MM:{' '}
                     {dobVariants.month}
@@ -1184,7 +1187,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                     onClick={() =>
                       handleCopy(activeMember, 'dob_year', dobVariants.year)
                     }
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-mono text-slate-700 cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-1 rounded-[3px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] font-mono text-[0.68rem] text-[#1a1b1a] cursor-pointer"
                   >
                     {activeMember.copiedKeys['dob_year'] ? '✓ ' : ''}YYYY:{' '}
                     {dobVariants.year}
@@ -1197,10 +1200,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
       </div>
 
       {/* Member Relation, Mobile & Batch Save */}
-      <div className="pt-4 border-t border-slate-200 flex flex-col gap-3">
+      <div className="pt-4 border-t border-[#d5d7d3] flex flex-col gap-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block font-mono text-[0.68rem] uppercase tracking-[0.06em] text-[#5e635e] mb-1">
               {t.relationship}
             </label>
             <select
@@ -1211,7 +1214,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                   relationship: e.target.value as RelationshipType,
                 })
               }
-              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full min-h-[42px] rounded-[4px] border border-[#d5d7d3] bg-[#faf9f6] focus:bg-white focus:border-[#1e5a3c] px-3 py-2 text-sm text-[#1a1b1a] focus:outline-none focus:ring-1 focus:ring-[#1e5a3c]"
             >
               <option value="Head">Head / খানা প্রধান</option>
               <option value="Spouse">Spouse / স্বামী-স্ত্রী</option>
@@ -1223,7 +1226,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block font-mono text-[0.68rem] uppercase tracking-[0.06em] text-[#5e635e] mb-1">
               {t.mobile}
             </label>
             <input
@@ -1233,14 +1236,14 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 onUpdateMember({ ...activeMember, mobile: e.target.value })
               }
               placeholder="01XXXXXXXXX"
-              className={`w-full min-h-[44px] rounded-xl border px-3 py-2 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${
+              className={`w-full min-h-[42px] rounded-[4px] border px-3 py-2 text-sm font-mono tabular-nums text-[#1a1b1a] focus:outline-none focus:ring-1 ${
                 activeWarnings.mobile
-                  ? 'border-amber-400 bg-amber-50/40 focus:bg-white focus:ring-amber-500'
-                  : 'border-slate-200 bg-slate-50 focus:bg-white focus:ring-emerald-600'
+                  ? 'border-amber-500 bg-amber-50/40 focus:bg-white focus:ring-amber-600'
+                  : 'border-[#d5d7d3] bg-[#faf9f6] focus:bg-white focus:border-[#1e5a3c] focus:ring-[#1e5a3c]'
               }`}
             />
             {activeWarnings.mobile && (
-              <p className="text-xs text-amber-800 flex items-center gap-1.5 mt-1">
+              <p className="text-xs text-amber-900 flex items-center gap-1.5 mt-1">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-700" />
                 <span>{activeWarnings.mobile}</span>
               </p>
@@ -1255,10 +1258,10 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
             onUpdateMember({ ...activeMember, notes: e.target.value })
           }
           placeholder={t.notes}
-          className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+          className="w-full min-h-[42px] rounded-[4px] border border-[#d5d7d3] bg-[#faf9f6] focus:bg-white focus:border-[#1e5a3c] px-3 py-2 text-sm text-[#1a1b1a] focus:outline-none focus:ring-1 focus:ring-[#1e5a3c]"
         />
 
-        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-1">
           {members.length > 1 ? (
             <>
               <button
@@ -1268,11 +1271,11 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                   setBatchFlash(allMembersLinked ? 'updated_all' : 'saved_all');
                   setTimeout(() => setBatchFlash(null), 1800);
                 }}
-                className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                className="col-span-2 sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-[4px] bg-[#1e5a3c] hover:bg-[#174830] text-white font-mono text-[0.74rem] uppercase tracking-[0.06em] font-bold flex items-center justify-center gap-2 transition-colors text-center leading-tight cursor-pointer"
               >
                 {batchFlash === 'saved_all' || batchFlash === 'updated_all' ? (
                   <>
-                    <Check className="w-4 h-4" />
+                    <Check className="w-4 h-4 shrink-0" />
                     <span>
                       {batchFlash === 'updated_all'
                         ? `${t.updatedSuccess} (${members.length})`
@@ -1281,7 +1284,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                   </>
                 ) : (
                   <>
-                    <BookmarkPlus className="w-4 h-4" />
+                    <BookmarkPlus className="w-4 h-4 shrink-0" />
                     <span>
                       {allMembersLinked
                         ? `${t.updateWholeFamily} (${members.length})`
@@ -1300,12 +1303,12 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                   );
                   setTimeout(() => setBatchFlash(null), 1600);
                 }}
-                className="min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                className="col-span-2 sm:col-span-1 min-h-[44px] px-3.5 py-2.5 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.7rem] uppercase tracking-[0.04em] font-bold flex items-center justify-center gap-1.5 transition-colors text-center leading-tight cursor-pointer"
               >
                 {batchFlash === 'saved_one' || batchFlash === 'updated_one' ? (
-                  <Check className="w-4 h-4 text-emerald-700" />
+                  <Check className="w-3.5 h-3.5 text-[#1e5a3c] shrink-0" />
                 ) : (
-                  <BookmarkPlus className="w-4 h-4" />
+                  <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
                 )}
                 <span>
                   {activeMember.savedRecordId
@@ -1326,11 +1329,11 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 );
                 setTimeout(() => setBatchFlash(null), 1800);
               }}
-              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              className="col-span-2 sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-[4px] bg-[#1e5a3c] hover:bg-[#174830] text-white font-mono text-[0.74rem] uppercase tracking-[0.06em] font-bold flex items-center justify-center gap-2 transition-colors text-center leading-tight cursor-pointer"
             >
               {batchFlash === 'saved_one' || batchFlash === 'updated_one' ? (
                 <>
-                  <Check className="w-4 h-4" />
+                  <Check className="w-4 h-4 shrink-0" />
                   <span>
                     {batchFlash === 'updated_one'
                       ? t.updatedSuccess
@@ -1339,7 +1342,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 </>
               ) : (
                 <>
-                  <BookmarkPlus className="w-4 h-4" />
+                  <BookmarkPlus className="w-4 h-4 shrink-0" />
                   <span>
                     {activeMember.savedRecordId ? t.updateMember : t.saveMember}
                   </span>
@@ -1351,12 +1354,12 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
           <button
             type="button"
             onClick={handleBatchCopyTsv}
-            className="min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] px-3 py-2.5 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.7rem] uppercase tracking-[0.04em] font-bold flex items-center justify-center gap-1.5 transition-colors text-center leading-tight cursor-pointer"
           >
             {batchFlash === 'tsv' ? (
-              <Check className="w-4 h-4 text-emerald-700" />
+              <Check className="w-3.5 h-3.5 text-[#1e5a3c] shrink-0" />
             ) : (
-              <FileSpreadsheet className="w-4 h-4" />
+              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
             )}
             <span>
               {batchFlash === 'tsv'
@@ -1370,12 +1373,12 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
           <button
             type="button"
             onClick={handleBatchCopySummary}
-            className="min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] px-3 py-2.5 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.7rem] uppercase tracking-[0.04em] font-bold flex items-center justify-center gap-1.5 transition-colors text-center leading-tight cursor-pointer"
           >
             {batchFlash === 'summary' ? (
-              <Check className="w-4 h-4 text-emerald-700" />
+              <Check className="w-3.5 h-3.5 text-[#1e5a3c] shrink-0" />
             ) : (
-              <Copy className="w-4 h-4" />
+              <Copy className="w-3.5 h-3.5 shrink-0" />
             )}
             <span>{batchFlash === 'summary' ? t.copiedLabel : t.copyAll}</span>
           </button>
@@ -1387,29 +1390,29 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
           role="dialog"
           aria-modal="true"
           onClick={() => setZoomedSnippet(null)}
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center"
+          className="fixed inset-0 z-50 bg-[#1a1b1a]/75 backdrop-blur-sm p-4 flex items-center justify-center"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-slate-200 max-w-xl w-full p-4 flex flex-col gap-3"
+            className="bg-white rounded-[6px] border border-[#1a1b1a] max-w-xl w-full max-h-[90dvh] overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3 shadow-xl"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-slate-900">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#d5d7d3]">
+              <span className="font-display text-base font-semibold text-[#1a1b1a]">
                 {zoomedSnippet.label}
               </span>
               <button
                 type="button"
                 onClick={() => setZoomedSnippet(null)}
-                className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                className="min-h-[36px] min-w-[36px] rounded-[4px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] text-[#1a1b1a] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2 flex items-center justify-center">
+            <div className="rounded-[4px] border border-[#d5d7d3] bg-[#f9f8f4] p-2 flex items-center justify-center">
               <img
                 src={zoomedSnippet.url}
                 alt={zoomedSnippet.label}
-                className="max-h-[60vh] w-full object-contain"
+                className="max-h-[60dvh] sm:max-h-[60vh] w-full object-contain"
               />
             </div>
           </div>

@@ -2,18 +2,43 @@
 
 @layer base {
   :root {
-    --font-display: "Plus Jakarta Sans", "Hind Siliguri", system-ui, sans-serif;
-    --font-sans: "Plus Jakarta Sans", "Hind Siliguri", system-ui, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    --bg: #f9f8f4;
+    --surface: #ffffff;
+    --surface-subtle: #faf9f6;
+    --ink: #1a1b1a;
+    --ink-muted: #5e635e;
+    --ink-faint: #d5d7d3;
+    --accent: #1e5a3c;
+    --accent-soft: #ebf3ee;
+    --font-display: "Newsreader", "Hind Siliguri", Georgia, serif;
+    --font-sans: "Inter", "Hind Siliguri", system-ui, sans-serif;
+    --font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
   }
 
   html {
+    background-color: var(--bg);
+    color: var(--ink);
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
   }
 
-  h1, h2, h3, .font-display {
+  body {
+    background-color: var(--bg);
+    color: var(--ink);
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: #ffffff;
+  }
+
+  .font-display {
     font-family: var(--font-display);
+  }
+
+  .font-sans {
+    font-family: var(--font-sans);
   }
 
   .font-mono {

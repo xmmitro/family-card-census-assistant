@@ -3,7 +3,10 @@ import {
   CroppedPortalPhoto,
   FamilyMemberDraft,
   ImageSlot,
+  SnippetKey,
 } from '../types';
+
+export type SavedRecordSnippets = Partial<Record<SnippetKey, string>>;
 
 export type PersistedImageSlot = ImageSlot;
 
@@ -24,9 +27,10 @@ export interface PersistedActiveDraft {
 
 const ACTIVE_DRAFT_KEY = 'familycard_active_draft_v1';
 const IDB_NAME = 'familycard_draft_db';
-const IDB_VERSION = 2;
+const IDB_VERSION = 3;
 const IDB_STORE = 'drafts';
 const IDB_FAMILY_PHOTOS_STORE = 'family_photos';
+const IDB_RECORD_SNIPPETS_STORE = 'record_snippets';
 const IDB_IMAGES_KEY = 'active_images_v1';
 const IDB_PORTAL_PHOTOS_KEY = 'active_portal_photos_v1';
 
@@ -109,6 +113,9 @@ function openDraftDb(): Promise<IDBDatabase | null> {
         }
         if (!db.objectStoreNames.contains(IDB_FAMILY_PHOTOS_STORE)) {
           db.createObjectStore(IDB_FAMILY_PHOTOS_STORE);
+        }
+        if (!db.objectStoreNames.contains(IDB_RECORD_SNIPPETS_STORE)) {
+          db.createObjectStore(IDB_RECORD_SNIPPETS_STORE);
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -348,6 +355,121 @@ export async function clearAllSavedFamilyPhotos(): Promise<void> {
     try {
       const tx = db.transaction(IDB_FAMILY_PHOTOS_STORE, 'readwrite');
       const store = tx.objectStore(IDB_FAMILY_PHOTOS_STORE);
+      store.clear();
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+export async function loadAllSavedRecordSnippets(): Promise<
+  Record<string, SavedRecordSnippets>
+> {
+  const db = await openDraftDb();
+  if (!db) return {};
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_RECORD_SNIPPETS_STORE, 'readonly');
+      const store = tx.objectStore(IDB_RECORD_SNIPPETS_STORE);
+      const out: Record<string, SavedRecordSnippets> = {};
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          const val = cursor.value as SavedRecordSnippets | undefined;
+          if (val && typeof val.idNumber === 'string' && val.idNumber.trim()) {
+            out[String(cursor.key)] = { idNumber: val.idNumber };
+          }
+          cursor.continue();
+        } else {
+          resolve(out);
+        }
+      };
+      req.onerror = () => resolve({});
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    } catch {
+      db.close();
+      resolve({});
+    }
+  });
+}
+
+export async function saveSavedRecordSnippetsBatch(
+  entries: Array<{ recordId: string; snippets: SavedRecordSnippets }>
+): Promise<void> {
+  const valid = entries.filter(
+    (e) => e.recordId && typeof e.snippets?.idNumber === 'string' && e.snippets.idNumber.trim()
+  );
+  if (valid.length === 0) return;
+  const db = await openDraftDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_RECORD_SNIPPETS_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_RECORD_SNIPPETS_STORE);
+      for (const { recordId, snippets } of valid) {
+        store.put({ idNumber: snippets.idNumber }, recordId);
+      }
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+export async function deleteSavedRecordSnippets(
+  recordIds: string[]
+): Promise<void> {
+  if (recordIds.length === 0) return;
+  const db = await openDraftDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_RECORD_SNIPPETS_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_RECORD_SNIPPETS_STORE);
+      for (const id of recordIds) {
+        if (id) store.delete(id);
+      }
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+export async function clearAllSavedRecordSnippets(): Promise<void> {
+  const db = await openDraftDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_RECORD_SNIPPETS_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_RECORD_SNIPPETS_STORE);
       store.clear();
       tx.oncomplete = () => {
         db.close();

@@ -356,19 +356,19 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
       onClick={() => {
         if (!isProcessing) onClose();
       }}
-      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm p-3 sm:p-5 flex items-center justify-center"
+      className="fixed inset-0 z-50 bg-[#1a1b1a]/80 backdrop-blur-sm p-2.5 sm:p-5 flex items-center justify-center"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl border border-slate-200 max-w-3xl w-full p-4 sm:p-5 flex flex-col gap-3.5 max-h-[94vh] overflow-y-auto"
+        className="bg-white rounded-[6px] border border-[#1a1b1a] max-w-3xl w-full p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3.5 max-h-[94dvh] overflow-y-auto shadow-xl"
       >
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#d5d7d3]">
           <div>
-            <h3 className="text-base sm:text-lg font-semibold text-slate-900">
+            <h3 className="font-display text-lg sm:text-xl font-semibold text-[#1a1b1a]">
               {modalTitle}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+            <p className="text-xs text-[#5e635e] mt-0.5 tabular-nums">
               {modalSubtitle}
             </p>
           </div>
@@ -378,7 +378,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
               type="button"
               onClick={handleRotate90}
               disabled={isRotating || isProcessing}
-              className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="min-h-[38px] px-3 rounded-[4px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] disabled:opacity-50 text-[#1a1b1a] font-mono text-[0.7rem] uppercase flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5" />
               <span>{isBn ? '৯০°' : 'Rotate'}</span>
@@ -387,7 +387,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
               type="button"
               onClick={handleResetCrop}
               disabled={isProcessing}
-              className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="min-h-[38px] px-3 rounded-[4px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] disabled:opacity-50 text-[#1a1b1a] font-mono text-[0.7rem] uppercase flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>{isBn ? 'রিসেট' : 'Reset'}</span>
@@ -397,7 +397,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
               onClick={onClose}
               disabled={isProcessing}
               aria-label={isBn ? 'বন্ধ করুন' : 'Close'}
-              className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 flex items-center justify-center cursor-pointer"
+              className="min-h-[38px] min-w-[38px] rounded-[4px] border border-[#d5d7d3] bg-[#f9f8f4] hover:border-[#1a1b1a] disabled:opacity-50 text-[#1a1b1a] flex items-center justify-center cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -405,7 +405,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
         </div>
 
         {/* Interactive Crop Stage */}
-        <div className="rounded-xl bg-slate-950 p-3 flex items-center justify-center overflow-hidden select-none">
+        <div className="rounded-[4px] bg-[#1a1b1a] p-3 flex items-center justify-center overflow-hidden select-none">
           <div
             ref={stageRef}
             onPointerMove={handlePointerMove}
@@ -418,7 +418,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
               alt="Crop source"
               onLoad={handleImageLoad}
               draggable={false}
-              className={`block max-h-[52vh] max-w-full w-auto h-auto select-none pointer-events-none ${
+              className={`block max-h-[48dvh] sm:max-h-[52vh] max-w-full w-auto h-auto select-none pointer-events-none ${
                 kind === 'signature' && cleanSignatureBg
                   ? 'brightness-110 contrast-125'
                   : ''
@@ -434,9 +434,9 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
                 top: `${crop.y * 100}%`,
                 width: `${crop.width * 100}%`,
                 height: `${crop.height * 100}%`,
-                boxShadow: '0 0 0 9999px rgba(2, 6, 23, 0.58)',
+                boxShadow: '0 0 0 9999px rgba(26, 27, 26, 0.62)',
               }}
-              className="absolute border-2 border-emerald-400 cursor-move touch-none"
+              className="absolute border-2 border-[#4ea87a] cursor-move touch-none"
             >
               {/* Subtle guide overlay */}
               {kind === 'passport' ? (
@@ -462,44 +462,44 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
               {/* 4 Corner Handles */}
               {(
                 [
-                  { id: 'nw', pos: '-top-2.5 -left-2.5 cursor-nwse-resize' },
-                  { id: 'ne', pos: '-top-2.5 -right-2.5 cursor-nesw-resize' },
-                  { id: 'sw', pos: '-bottom-2.5 -left-2.5 cursor-nesw-resize' },
-                  { id: 'se', pos: '-bottom-2.5 -right-2.5 cursor-nwse-resize' },
+                  { id: 'nw', pos: '-top-5 -left-5 cursor-nwse-resize' },
+                  { id: 'ne', pos: '-top-5 -right-5 cursor-nesw-resize' },
+                  { id: 'sw', pos: '-bottom-5 -left-5 cursor-nesw-resize' },
+                  { id: 'se', pos: '-bottom-5 -right-5 cursor-nwse-resize' },
                 ] as const
               ).map((h) => (
                 <div
                   key={h.id}
                   onPointerDown={(e) => startDrag(h.id, e)}
-                  className={`absolute w-6 h-6 flex items-center justify-center touch-none ${h.pos}`}
+                  className={`absolute w-11 h-11 flex items-center justify-center touch-none ${h.pos}`}
                 >
-                  <span className="w-3.5 h-3.5 rounded-sm bg-white border-2 border-emerald-600 shadow-sm" />
+                  <span className="w-4 h-4 sm:w-3.5 sm:h-3.5 rounded-[2px] bg-white border-2 border-[#1e5a3c] shadow-sm" />
                 </div>
               ))}
 
-              {/* 4 Edge Handles in Free mode (Home & Signature) */}
+              {/* 4 Edge Handles in Free mode */}
               {(kind === 'home' || kind === 'signature') &&
                 (
                   [
                     {
                       id: 'n',
-                      pos: '-top-2 left-1/2 -translate-x-1/2 cursor-ns-resize w-10 h-4',
-                      bar: 'w-6 h-1',
+                      pos: '-top-4 left-1/2 -translate-x-1/2 cursor-ns-resize w-14 h-8',
+                      bar: 'w-7 h-1.5 sm:w-6 sm:h-1',
                     },
                     {
                       id: 's',
-                      pos: '-bottom-2 left-1/2 -translate-x-1/2 cursor-ns-resize w-10 h-4',
-                      bar: 'w-6 h-1',
+                      pos: '-bottom-4 left-1/2 -translate-x-1/2 cursor-ns-resize w-14 h-8',
+                      bar: 'w-7 h-1.5 sm:w-6 sm:h-1',
                     },
                     {
                       id: 'w',
-                      pos: '-left-2 top-1/2 -translate-y-1/2 cursor-ew-resize w-4 h-10',
-                      bar: 'w-1 h-6',
+                      pos: '-left-4 top-1/2 -translate-y-1/2 cursor-ew-resize w-8 h-14',
+                      bar: 'w-1.5 h-7 sm:w-1 sm:h-6',
                     },
                     {
                       id: 'e',
-                      pos: '-right-2 top-1/2 -translate-y-1/2 cursor-ew-resize w-4 h-10',
-                      bar: 'w-1 h-6',
+                      pos: '-right-4 top-1/2 -translate-y-1/2 cursor-ew-resize w-8 h-14',
+                      bar: 'w-1.5 h-7 sm:w-1 sm:h-6',
                     },
                   ] as const
                 ).map((edge) => (
@@ -509,7 +509,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
                     className={`absolute flex items-center justify-center touch-none ${edge.pos}`}
                   >
                     <span
-                      className={`rounded-full bg-white border border-emerald-700 ${edge.bar}`}
+                      className={`rounded-full bg-white border border-[#1e5a3c] shadow-sm ${edge.bar}`}
                     />
                   </div>
                 ))}
@@ -518,7 +518,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
         </div>
 
         {cropError && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-800">
+          <div className="rounded-[4px] border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs text-rose-900">
             {cropError}
           </div>
         )}
@@ -526,7 +526,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
         {/* Footer Controls */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-mono tabular-nums text-slate-600">
+            <span className="text-xs font-mono tabular-nums text-[#5e635e]">
               {sourceImage.label ? `${sourceImage.label} · ` : ''}
               {approxCropW}×{approxCropH} px
               {kind === 'passport' ? ' · 35:45' : ''}
@@ -535,7 +535,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
             <div
               role="group"
               aria-label="Maximum file size"
-              className="inline-flex items-center p-1 bg-slate-100 rounded-xl"
+              className="inline-flex border border-[#d5d7d3] rounded-[4px] overflow-hidden bg-[#f9f8f4]"
             >
               {sizeOptions.map((kb) => (
                 <button
@@ -543,10 +543,10 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
                   type="button"
                   onClick={() => setMaxKb(kb)}
                   disabled={isProcessing}
-                  className={`min-h-[34px] px-2.5 py-1 text-xs font-mono tabular-nums rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[34px] px-2.5 py-1 text-xs font-mono tabular-nums transition-colors whitespace-nowrap cursor-pointer ${
                     maxKb === kb
-                      ? 'bg-white text-slate-900 font-semibold shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#1a1b1a] text-[#f9f8f4] font-bold'
+                      : 'text-[#5e635e] hover:text-[#1a1b1a]'
                   }`}
                 >
                   ≤{kb}KB
@@ -560,10 +560,10 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
                 aria-pressed={cleanSignatureBg}
                 onClick={() => setCleanSignatureBg((v) => !v)}
                 disabled={isProcessing}
-                className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`min-h-[36px] px-3 py-1.5 rounded-[4px] border font-mono text-[0.68rem] uppercase flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                   cleanSignatureBg
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                    : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                    ? 'border-[#1e5a3c] bg-[#ebf3ee] text-[#1e5a3c] font-bold'
+                    : 'border-[#d5d7d3] bg-white text-[#5e635e] hover:border-[#1a1b1a]'
                 }`}
               >
                 <Eraser className="w-3.5 h-3.5 shrink-0" />
@@ -574,12 +574,12 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="grid grid-cols-[auto_1fr] sm:flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
               disabled={isProcessing}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium whitespace-nowrap cursor-pointer"
+              className="min-h-[42px] px-4 py-2 rounded-[4px] border border-[#d5d7d3] bg-white hover:border-[#1a1b1a] text-[#1a1b1a] font-mono text-[0.72rem] uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer"
             >
               {isBn ? 'বাতিল' : 'Cancel'}
             </button>
@@ -587,20 +587,20 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
               type="button"
               onClick={handleApply}
               disabled={isProcessing || isRotating}
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              className="min-h-[42px] px-5 py-2 rounded-[4px] bg-[#1e5a3c] hover:bg-[#174830] disabled:opacity-50 text-white font-mono text-[0.72rem] uppercase tracking-[0.06em] font-bold flex items-center justify-center gap-2 text-center leading-tight cursor-pointer"
             >
               {isProcessing ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   <span>{isBn ? 'কম্প্রেস হচ্ছে...' : 'Compressing...'}</span>
                 </>
               ) : (
                 <>
-                  <Check className="w-4 h-4" />
+                  <Check className="w-4 h-4 shrink-0" />
                   <span>
                     {isBn
                       ? `ক্রপ ও সেভ (≤${maxKb}KB)`
-                      : `Crop & Compress (≤${maxKb}KB)`}
+                      : `Save (≤${maxKb}KB)`}
                   </span>
                 </>
               )}

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { Lightbulb, ListChecks, ScanLine } from 'lucide-react';
 import { CapturePanel, MAX_TRAY_IMAGES } from './components/CapturePanel';
 import { CopyFieldDeck } from './components/CopyFieldDeck';
+import { Footer } from './components/Footer';
 import { HouseholdList } from './components/HouseholdList';
 import { PhotoCropModal } from './components/PhotoCropModal';
 import { PortalPhotosPanel } from './components/PortalPhotosPanel';
@@ -29,17 +31,22 @@ import {
 } from './utils/formatters';
 import {
   clearAllSavedFamilyPhotos,
+  clearAllSavedRecordSnippets,
   deleteSavedFamilyPhotos,
+  deleteSavedRecordSnippets,
   getHouseholdGroupKey,
   loadActiveDraftSync,
   loadAllSavedFamilyPhotos,
+  loadAllSavedRecordSnippets,
   loadDraftImages,
   loadPortalPhotos,
   PersistedPortalPhotos,
+  SavedRecordSnippets,
   saveActiveDraftSync,
   saveDraftImages,
   savePortalPhotos,
   saveSavedFamilyPhotos,
+  saveSavedRecordSnippetsBatch,
 } from './utils/draftStorage';
 import {
   readImageWithCropSource,
@@ -95,7 +102,16 @@ function createFamilyGroupId(): string {
   return `fam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function censusRecordToDraft(rec: CensusRecord): FamilyMemberDraft {
+function censusRecordToDraft(
+  rec: CensusRecord,
+  fieldSnippets?: SavedRecordSnippets
+): FamilyMemberDraft {
+  const resolvedSnippets =
+    fieldSnippets?.idNumber
+      ? { idNumber: fieldSnippets.idNumber }
+      : rec.fieldSnippets?.idNumber
+        ? { idNumber: rec.fieldSnippets.idNumber }
+        : undefined;
   return {
     documentType: rec.documentType,
     nameEn: rec.nameEn,
@@ -115,6 +131,7 @@ function censusRecordToDraft(rec: CensusRecord): FamilyMemberDraft {
     mobile: rec.mobile || '',
     notes: rec.notes || '',
     copiedKeys: {},
+    fieldSnippets: resolvedSnippets,
   };
 }
 
@@ -149,6 +166,9 @@ export default function App() {
     useState<CroppedPortalPhoto | null>(null);
   const [savedFamilyPhotos, setSavedFamilyPhotos] = useState<
     Record<string, PersistedPortalPhotos>
+  >({});
+  const [savedRecordSnippets, setSavedRecordSnippets] = useState<
+    Record<string, SavedRecordSnippets>
   >({});
   const [cropModalTarget, setCropModalTarget] = useState<{
     kind: PortalPhotoKind;
@@ -246,6 +266,33 @@ export default function App() {
     loadAllSavedFamilyPhotos().then((familyMap) => {
       if (cancelled) return;
       setSavedFamilyPhotos(familyMap);
+    });
+    loadAllSavedRecordSnippets().then((snippetMap) => {
+      if (cancelled) return;
+      setSavedRecordSnippets(snippetMap);
+      if (Object.keys(snippetMap).length > 0) {
+        setMembers((prev) => {
+          let changed = false;
+          const next = prev.map((m) => {
+            if (
+              m.savedRecordId &&
+              !m.fieldSnippets?.idNumber &&
+              snippetMap[m.savedRecordId]?.idNumber
+            ) {
+              changed = true;
+              return {
+                ...m,
+                fieldSnippets: {
+                  ...m.fieldSnippets,
+                  idNumber: snippetMap[m.savedRecordId].idNumber,
+                },
+              };
+            }
+            return m;
+          });
+          return changed ? next : prev;
+        });
+      }
     });
     return () => {
       cancelled = true;
@@ -1058,6 +1105,19 @@ export default function App() {
       )
     );
 
+    if (draft.fieldSnippets?.idNumber) {
+      const snippetEntry: SavedRecordSnippets = {
+        idNumber: draft.fieldSnippets.idNumber,
+      };
+      setSavedRecordSnippets((prev) => ({
+        ...prev,
+        [rec.id]: snippetEntry,
+      }));
+      void saveSavedRecordSnippetsBatch([
+        { recordId: rec.id, snippets: snippetEntry },
+      ]);
+    }
+
     const groupKey = getHouseholdGroupKey(rec);
     const oldKeys: string[] = [];
     if (existing) oldKeys.push(getHouseholdGroupKey(existing));
@@ -1111,6 +1171,30 @@ export default function App() {
       }))
     );
 
+    const snippetBatch: Array<{
+      recordId: string;
+      snippets: SavedRecordSnippets;
+    }> = [];
+    for (const m of members) {
+      const recId = linkedIdByLocalId.get(m.localId);
+      if (recId && m.fieldSnippets?.idNumber) {
+        snippetBatch.push({
+          recordId: recId,
+          snippets: { idNumber: m.fieldSnippets.idNumber },
+        });
+      }
+    }
+    if (snippetBatch.length > 0) {
+      setSavedRecordSnippets((prev) => {
+        const next = { ...prev };
+        for (const item of snippetBatch) {
+          next[item.recordId] = item.snippets;
+        }
+        return next;
+      });
+      void saveSavedRecordSnippetsBatch(snippetBatch);
+    }
+
     const groupKey = getHouseholdGroupKey({
       householdCode: householdCode.trim(),
       familyGroupId: sharedGroupId,
@@ -1132,7 +1216,7 @@ export default function App() {
     rec: CensusRecord,
     photos?: PersistedPortalPhotos
   ) => {
-    const draft = censusRecordToDraft(rec);
+    const draft = censusRecordToDraft(rec, savedRecordSnippets[rec.id]);
     portalPhotosTouchedRef.current = true;
     setMembers([draft]);
     setActiveMemberId(draft.localId);
@@ -1151,7 +1235,9 @@ export default function App() {
     photos?: PersistedPortalPhotos
   ) => {
     if (familyRecords.length === 0) return;
-    const drafts = familyRecords.map((rec) => censusRecordToDraft(rec));
+    const drafts = familyRecords.map((rec) =>
+      censusRecordToDraft(rec, savedRecordSnippets[rec.id])
+    );
     portalPhotosTouchedRef.current = true;
     setMembers(drafts);
     setActiveMemberId(drafts[0].localId);
@@ -1178,6 +1264,13 @@ export default function App() {
         m.savedRecordId === id ? { ...m, savedRecordId: undefined } : m
       )
     );
+    setSavedRecordSnippets((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    void deleteSavedRecordSnippets([id]);
   };
 
   const handleDeleteFamily = (ids: string[], photoKeys: string[]) => {
@@ -1190,6 +1283,16 @@ export default function App() {
           : m
       )
     );
+    if (ids.length > 0) {
+      setSavedRecordSnippets((prev) => {
+        const next = { ...prev };
+        for (const id of ids) {
+          delete next[id];
+        }
+        return next;
+      });
+      void deleteSavedRecordSnippets(ids);
+    }
     if (photoKeys.length > 0) {
       setSavedFamilyPhotos((prev) => {
         const next = { ...prev };
@@ -1205,7 +1308,9 @@ export default function App() {
   const handleClearAllRecords = () => {
     setRecords([]);
     setSavedFamilyPhotos({});
+    setSavedRecordSnippets({});
     void clearAllSavedFamilyPhotos();
+    void clearAllSavedRecordSnippets();
     setMembers((prev) =>
       prev.map((m) =>
         m.savedRecordId ? { ...m, savedRecordId: undefined } : m
@@ -1215,12 +1320,51 @@ export default function App() {
 
   const handleImportBackup = (
     importedRecords: CensusRecord[],
-    importedPhotos: Record<string, PersistedPortalPhotos>
+    importedPhotos: Record<string, PersistedPortalPhotos>,
+    importedSnippets: Record<string, SavedRecordSnippets> = {}
   ): { addedRecords: number; restoredPhotos: number } => {
     const existingIds = new Set(records.map((r) => r.id));
-    const uniqueNew = importedRecords.filter((r) => !existingIds.has(r.id));
-    if (uniqueNew.length > 0) {
-      setRecords((prev) => [...uniqueNew, ...prev]);
+    const snippetBatch: Array<{
+      recordId: string;
+      snippets: SavedRecordSnippets;
+    }> = [];
+
+    for (const [recId, snips] of Object.entries(importedSnippets)) {
+      if (recId && typeof snips?.idNumber === 'string' && snips.idNumber.trim()) {
+        snippetBatch.push({
+          recordId: recId,
+          snippets: { idNumber: snips.idNumber },
+        });
+      }
+    }
+
+    const sanitizedNew: CensusRecord[] = [];
+    for (const rec of importedRecords) {
+      if (rec.fieldSnippets?.idNumber) {
+        snippetBatch.push({
+          recordId: rec.id,
+          snippets: { idNumber: rec.fieldSnippets.idNumber },
+        });
+      }
+      if (!existingIds.has(rec.id)) {
+        const { fieldSnippets: _drop, ...lean } = rec;
+        sanitizedNew.push(lean);
+      }
+    }
+
+    if (sanitizedNew.length > 0) {
+      setRecords((prev) => [...sanitizedNew, ...prev]);
+    }
+
+    if (snippetBatch.length > 0) {
+      setSavedRecordSnippets((prev) => {
+        const next = { ...prev };
+        for (const item of snippetBatch) {
+          next[item.recordId] = item.snippets;
+        }
+        return next;
+      });
+      void saveSavedRecordSnippetsBatch(snippetBatch);
     }
 
     const photoEntries = Object.entries(importedPhotos).filter(([, val]) =>
@@ -1240,75 +1384,95 @@ export default function App() {
     }
 
     return {
-      addedRecords: uniqueNew.length,
+      addedRecords: sanitizedNew.length,
       restoredPhotos: photoEntries.length,
     };
   };
 
   return (
-    <div className="min-h-screen bg-stone-50 text-slate-900 flex flex-col">
-      {/* Strict 3-Zone Top Bar Contract */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30 h-14">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 md:gap-8">
-          {/* Zone 1: Single-element Brand Wordmark */}
-          <a
-            href="#top"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveView('scan');
-            }}
-            className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
-          >
-            {t.brand}
-          </a>
+    <div className="min-h-screen bg-[#f9f8f4] text-[#1a1b1a] flex flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
+      {/* Broadside Editorial Masthead */}
+      <header className="bg-[#f9f8f4] border-b-2 border-[#1a1b1a] sticky top-0 z-30">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-9 py-3 sm:py-3.5 flex items-center justify-between gap-4 md:gap-8">
+          <div className="flex items-baseline gap-4 shrink-0 min-w-0">
+            <a
+              href="#top"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveView('scan');
+              }}
+              className="font-display text-xl sm:text-[1.5rem] font-semibold tracking-[-0.02em] text-[#1a1b1a] whitespace-nowrap shrink-0 leading-none"
+            >
+              {t.brand}
+            </a>
+            <span className="hidden lg:inline font-mono text-[0.65rem] uppercase tracking-[0.12em] text-[#5e635e] whitespace-nowrap">
+              {lang === 'bn' ? 'শুমারি সহায়ক ২০২৬' : 'Census Helper 2026'}
+            </span>
+          </div>
 
-          {/* Zone 2: Concise single-line text navigation links */}
           <nav
             aria-label="Primary"
-            className="flex items-center gap-4 sm:gap-6 text-xs sm:text-sm font-medium text-slate-600 overflow-x-auto"
+            className="hidden md:flex items-center gap-6 text-[0.85rem] font-medium text-[#5e635e]"
           >
             <button
               type="button"
               onClick={() => setActiveView('scan')}
-              className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`relative py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'scan'
-                  ? 'border-emerald-700 text-slate-900 font-semibold'
-                  : 'border-transparent hover:text-slate-900'
+                  ? 'text-[#1a1b1a] font-semibold'
+                  : 'hover:text-[#1a1b1a]'
               }`}
             >
               {t.navScan}
+              {activeView === 'scan' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 right-0 -bottom-[15px] h-[2px] bg-[#1a1b1a]"
+                />
+              )}
             </button>
             <button
               type="button"
               onClick={() => setActiveView('list')}
-              className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+              className={`relative py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
                 activeView === 'list'
-                  ? 'border-emerald-700 text-slate-900 font-semibold'
-                  : 'border-transparent hover:text-slate-900'
+                  ? 'text-[#1a1b1a] font-semibold'
+                  : 'hover:text-[#1a1b1a]'
               }`}
             >
               {t.navList} ({records.length})
+              {activeView === 'list' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 right-0 -bottom-[15px] h-[2px] bg-[#1a1b1a]"
+                />
+              )}
             </button>
             <button
               type="button"
               onClick={() => setActiveView('guide')}
-              className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`relative py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'guide'
-                  ? 'border-emerald-700 text-slate-900 font-semibold'
-                  : 'border-transparent hover:text-slate-900'
+                  ? 'text-[#1a1b1a] font-semibold'
+                  : 'hover:text-[#1a1b1a]'
               }`}
             >
               {t.navGuide}
+              {activeView === 'guide' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 right-0 -bottom-[15px] h-[2px] bg-[#1a1b1a]"
+                />
+              )}
             </button>
           </nav>
 
-          {/* Zone 3: 1 Primary Action */}
           <div className="shrink-0">
             <button
               type="button"
               onClick={handleNewFamily}
               disabled={isExtracting}
-              className="min-h-[40px] px-3.5 sm:px-4 py-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[38px] px-3.5 sm:px-[18px] py-2 bg-[#1a1b1a] text-[#f9f8f4] border border-[#1a1b1a] hover:bg-[#1e5a3c] hover:border-[#1e5a3c] disabled:opacity-50 disabled:cursor-not-allowed rounded-[4px] font-mono text-[0.7rem] sm:text-[0.72rem] uppercase tracking-[0.08em] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {t.newScan}
             </button>
@@ -1319,15 +1483,15 @@ export default function App() {
       {/* Main Content */}
       <main
         id="top"
-        className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6"
+        className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-9 py-5 sm:py-6 flex flex-col gap-5"
       >
-        {/* Workspace Intro + Language Switch Toolbar */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="max-w-2xl">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
+        {/* Editorial Headline Banner */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between border-b border-[#d5d7d3] pb-[18px] gap-4 sm:gap-6">
+          <div className="max-w-[820px]">
+            <h1 className="font-display text-[1.75rem] sm:text-[2.15rem] font-normal leading-[1.08] tracking-[-0.03em] text-[#1a1b1a] text-balance">
               {t.heroTitle}
             </h1>
-            <p className="text-sm sm:text-base text-slate-600 mt-1.5 leading-relaxed">
+            <p className="text-[0.88rem] text-[#5e635e] mt-2 leading-[1.5]">
               {t.heroDesc}
             </p>
           </div>
@@ -1338,15 +1502,15 @@ export default function App() {
             <div
               role="group"
               aria-label="Interface language"
-              className="inline-flex items-center p-1 bg-slate-200/70 rounded-xl shrink-0"
+              className="inline-flex border border-[#1a1b1a] rounded-[3px] bg-[#f9f8f4] overflow-hidden shrink-0"
             >
               <button
                 type="button"
                 onClick={() => setLang('en')}
-                className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[34px] px-3.5 py-1.5 font-mono text-[0.72rem] transition-colors whitespace-nowrap cursor-pointer ${
                   lang === 'en'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#1a1b1a] text-[#f9f8f4]'
+                    : 'bg-transparent text-[#1a1b1a] hover:bg-[#ebf3ee]'
                 }`}
               >
                 English
@@ -1354,10 +1518,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setLang('bn')}
-                className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[34px] px-3.5 py-1.5 font-mono text-[0.72rem] transition-colors whitespace-nowrap cursor-pointer ${
                   lang === 'bn'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#1a1b1a] text-[#f9f8f4]'
+                    : 'bg-transparent text-[#1a1b1a] hover:bg-[#ebf3ee]'
                 }`}
               >
                 বাংলা
@@ -1368,8 +1532,8 @@ export default function App() {
 
         {/* Active View */}
         {activeView === 'scan' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-5 flex flex-col gap-6">
+          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[minmax(440px,500px)_1fr] lg:grid-rows-[auto_1fr] gap-5 lg:gap-x-8 lg:gap-y-4 items-stretch">
+            <div className="order-1 lg:order-none lg:col-start-1 lg:row-start-1">
               <CapturePanel
                 lang={lang}
                 docTypeHint={docTypeHint}
@@ -1403,7 +1567,29 @@ export default function App() {
                 scanProgress={scanProgress}
                 error={error}
               />
+            </div>
 
+            <div
+              ref={deckRef}
+              className="order-2 lg:order-none lg:col-start-2 lg:row-start-1 lg:row-span-2 scroll-mt-20 flex flex-col min-h-0"
+            >
+              <CopyFieldDeck
+                lang={lang}
+                members={members}
+                savedRecords={records}
+                activeMemberId={activeMemberId}
+                householdCode={householdCode}
+                onHouseholdCodeChange={setHouseholdCode}
+                onSelectMember={setActiveMemberId}
+                onRemoveMember={handleRemoveMember}
+                onUpdateMember={handleUpdateMember}
+                onSaveMember={handleSaveMember}
+                onSaveWholeFamily={handleSaveWholeFamily}
+                isExtracting={isExtracting}
+              />
+            </div>
+
+            <div className="order-3 lg:order-none lg:col-start-1 lg:row-start-2">
               <PortalPhotosPanel
                 lang={lang}
                 trayImages={images}
@@ -1426,23 +1612,6 @@ export default function App() {
                 }}
               />
             </div>
-
-            <div ref={deckRef} className="lg:col-span-7 scroll-mt-20">
-              <CopyFieldDeck
-                lang={lang}
-                members={members}
-                savedRecords={records}
-                activeMemberId={activeMemberId}
-                householdCode={householdCode}
-                onHouseholdCodeChange={setHouseholdCode}
-                onSelectMember={setActiveMemberId}
-                onRemoveMember={handleRemoveMember}
-                onUpdateMember={handleUpdateMember}
-                onSaveMember={handleSaveMember}
-                onSaveWholeFamily={handleSaveWholeFamily}
-                isExtracting={isExtracting}
-              />
-            </div>
           </div>
         )}
 
@@ -1451,6 +1620,7 @@ export default function App() {
             lang={lang}
             records={records}
             savedFamilyPhotos={savedFamilyPhotos}
+            savedRecordSnippets={savedRecordSnippets}
             onLoadRecord={handleLoadRecord}
             onLoadFamily={handleLoadFamily}
             onDeleteRecord={handleDeleteRecord}
@@ -1465,6 +1635,8 @@ export default function App() {
           <QuickGuide lang={lang} onStartScan={() => setActiveView('scan')} />
         )}
       </main>
+
+      <Footer lang={lang} />
 
       {cropModalTarget && (
         <PhotoCropModal
@@ -1487,6 +1659,90 @@ export default function App() {
       )}
 
       <OfflineIndicator lang={lang} />
+
+      {/* Mobile Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#f9f8f4]/95 backdrop-blur-sm border-t-2 border-[#1a1b1a] pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-3">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('scan');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            aria-current={activeView === 'scan' ? 'page' : undefined}
+            className={`relative min-h-[56px] px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+              activeView === 'scan'
+                ? 'text-[#1e5a3c] font-semibold'
+                : 'text-[#5e635e] hover:text-[#1a1b1a]'
+            }`}
+          >
+            {activeView === 'scan' && (
+              <span
+                aria-hidden="true"
+                className="absolute top-0 inset-x-5 h-0.5 bg-[#1e5a3c]"
+              />
+            )}
+            <ScanLine className="w-5 h-5" />
+            <span className="truncate max-w-full">{t.navScan}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('list');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            aria-current={activeView === 'list' ? 'page' : undefined}
+            className={`relative min-h-[56px] px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+              activeView === 'list'
+                ? 'text-[#1e5a3c] font-semibold'
+                : 'text-[#5e635e] hover:text-[#1a1b1a]'
+            }`}
+          >
+            {activeView === 'list' && (
+              <span
+                aria-hidden="true"
+                className="absolute top-0 inset-x-5 h-0.5 bg-[#1e5a3c]"
+              />
+            )}
+            <span className="relative inline-flex items-center justify-center">
+              <ListChecks className="w-5 h-5" />
+              {records.length > 0 && (
+                <span className="absolute -top-1.5 -right-3 min-w-[16px] h-4 px-1 rounded-[2px] bg-[#1e5a3c] text-white text-[10px] font-mono font-bold leading-4 text-center tabular-nums">
+                  {records.length > 99 ? '99+' : records.length}
+                </span>
+              )}
+            </span>
+            <span className="truncate max-w-full">{t.navList}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('guide');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            aria-current={activeView === 'guide' ? 'page' : undefined}
+            className={`relative min-h-[56px] px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+              activeView === 'guide'
+                ? 'text-[#1e5a3c] font-semibold'
+                : 'text-[#5e635e] hover:text-[#1a1b1a]'
+            }`}
+          >
+            {activeView === 'guide' && (
+              <span
+                aria-hidden="true"
+                className="absolute top-0 inset-x-5 h-0.5 bg-[#1e5a3c]"
+              />
+            )}
+            <Lightbulb className="w-5 h-5" />
+            <span className="truncate max-w-full">{t.navGuide}</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }
