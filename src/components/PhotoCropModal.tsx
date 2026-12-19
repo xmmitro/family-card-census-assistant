@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Eraser,
   Loader2,
   RotateCcw,
   RotateCw,
@@ -108,6 +109,9 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
     height: 1,
   });
   const [maxKb, setMaxKb] = useState<number>(() => getDefaultMaxKb(kind));
+  const [cleanSignatureBg, setCleanSignatureBg] = useState<boolean>(
+    kind === 'signature'
+  );
   const [isProcessing, setIsProcessing] = useState(false);
   const [isRotating, setIsRotating] = useState(false);
   const [cropError, setCropError] = useState<string | null>(null);
@@ -118,6 +122,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
 
   useEffect(() => {
     setMaxKb(getDefaultMaxKb(kind));
+    setCleanSignatureBg(kind === 'signature');
   }, [kind]);
 
   useEffect(() => {
@@ -300,6 +305,7 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
         kind,
         maxBytes: maxKb * 1024,
         sourceImageId: sourceImage.id,
+        cleanSignatureBackground: kind === 'signature' && cleanSignatureBg,
       });
       onComplete(result);
     } catch (err) {
@@ -412,7 +418,11 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
               alt="Crop source"
               onLoad={handleImageLoad}
               draggable={false}
-              className="block max-h-[52vh] max-w-full w-auto h-auto select-none pointer-events-none"
+              className={`block max-h-[52vh] max-w-full w-auto h-auto select-none pointer-events-none ${
+                kind === 'signature' && cleanSignatureBg
+                  ? 'brightness-110 contrast-125'
+                  : ''
+              }`}
             />
 
             {/* Darkened outside mask using box-shadow around crop box */}
@@ -543,6 +553,25 @@ export const PhotoCropModal: React.FC<PhotoCropModalProps> = ({
                 </button>
               ))}
             </div>
+
+            {kind === 'signature' && (
+              <button
+                type="button"
+                aria-pressed={cleanSignatureBg}
+                onClick={() => setCleanSignatureBg((v) => !v)}
+                disabled={isProcessing}
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                  cleanSignatureBg
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                    : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Eraser className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isBn ? 'সাদা কাগজ পরিষ্কার' : 'Clean White BG'}
+                </span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">

@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   BookmarkPlus,
   Check,
   Copy,
   FileSpreadsheet,
   RotateCcw,
   ScanText,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import {
@@ -27,6 +30,7 @@ import {
   cleanIdDigits,
   copyToClipboard,
   findDuplicateSavedRecord,
+  fixBanglaNameBisarga,
   formatDobVariants,
   toTitleCase,
   validateMemberFields,
@@ -76,17 +80,142 @@ const ORDERED_FIELDS: Array<{
   { key: 'spouseNameBn' },
 ];
 
-const SEQUENCE_PRIORITY: FieldKey[] = [
-  'nameEn',
-  'nameBn',
-  'idNumber',
-  'dateOfBirth',
-  'fatherNameBn',
-  'motherNameBn',
-  'fatherNameEn',
-  'motherNameEn',
-  'spouseNameBn',
-];
+const FIELD_META_MAP: Record<
+  FieldKey,
+  { key: FieldKey; mono?: boolean; multiline?: boolean }
+> = ORDERED_FIELDS.reduce(
+  (acc, item) => {
+    acc[item.key] = item;
+    return acc;
+  },
+  {} as Record<FieldKey, { key: FieldKey; mono?: boolean; multiline?: boolean }>
+);
+
+const DEFAULT_FIELD_ORDER: FieldKey[] = ORDERED_FIELDS.map((f) => f.key);
+
+const DEFAULT_SEQUENCE_ENABLED: Record<FieldKey, boolean> = {
+  nameEn: true,
+  nameBn: true,
+  idNumber: true,
+  dateOfBirth: true,
+  pinNumber: false,
+  fatherNameBn: true,
+  fatherNameEn: true,
+  motherNameBn: true,
+  motherNameEn: true,
+  spouseNameBn: true,
+};
+
+type NameEnFormat = 'as_is' | 'upper' | 'title';
+type DobFormat = 'slash' | 'dash' | 'iso';
+
+interface CopyDeckPrefs {
+  fieldOrder: FieldKey[];
+  enabledSequenceKeys: Record<FieldKey, boolean>;
+  nameEnFormat: NameEnFormat;
+  dobFormat: DobFormat;
+}
+
+const COPY_PREFS_STORAGE_KEY = 'familycard_copy_prefs_v1';
+
+const DEFAULT_COPY_PREFS: CopyDeckPrefs = {
+  fieldOrder: DEFAULT_FIELD_ORDER,
+  enabledSequenceKeys: DEFAULT_SEQUENCE_ENABLED,
+  nameEnFormat: 'as_is',
+  dobFormat: 'slash',
+};
+
+function loadCopyPrefs(): CopyDeckPrefs {
+  try {
+    const raw = localStorage.getItem(COPY_PREFS_STORAGE_KEY);
+    if (!raw) return DEFAULT_COPY_PREFS;
+    const parsed = JSON.parse(raw) as Partial<CopyDeckPrefs>;
+    const validKeys = new Set<FieldKey>(DEFAULT_FIELD_ORDER);
+    const savedOrder = Array.isArray(parsed.fieldOrder)
+      ? parsed.fieldOrder.filter((k): k is FieldKey =>
+          validKeys.has(k as FieldKey)
+        )
+      : [];
+    const mergedOrder = Array.from(
+      new Set([...savedOrder, ...DEFAULT_FIELD_ORDER])
+    );
+
+    const enabledSequenceKeys = { ...DEFAULT_SEQUENCE_ENABLED };
+    if (
+      parsed.enabledSequenceKeys &&
+      typeof parsed.enabledSequenceKeys === 'object'
+    ) {
+      for (const k of DEFAULT_FIELD_ORDER) {
+        if (typeof parsed.enabledSequenceKeys[k] === 'boolean') {
+          enabledSequenceKeys[k] = parsed.enabledSequenceKeys[k];
+        }
+      }
+    }
+
+    const nameEnFormat: NameEnFormat =
+      parsed.nameEnFormat === 'upper' || parsed.nameEnFormat === 'title'
+        ? parsed.nameEnFormat
+        : 'as_is';
+    const dobFormat: DobFormat =
+      parsed.dobFormat === 'dash' || parsed.dobFormat === 'iso'
+        ? parsed.dobFormat
+        : 'slash';
+
+    return {
+      fieldOrder: mergedOrder,
+      enabledSequenceKeys,
+      nameEnFormat,
+      dobFormat,
+    };
+  } catch {
+    return DEFAULT_COPY_PREFS;
+  }
+}
+
+function formatCopyValue(
+  key: FieldKey,
+  rawValue: string,
+  prefs: CopyDeckPrefs
+): string {
+  if (!rawValue.trim()) return '';
+  if (key === 'nameEn') {
+    if (prefs.nameEnFormat === 'upper') return rawValue.toUpperCase();
+    if (prefs.nameEnFormat === 'title') return toTitleCase(rawValue);
+    return rawValue;
+  }
+  if (key === 'dateOfBirth') {
+    const variants = formatDobVariants(rawValue);
+    if (!variants) return rawValue;
+    return variants[prefs.dobFormat];
+  }
+  return rawValue;
+}
+
+function getActiveFormatBadge(
+  key: FieldKey,
+  prefs: CopyDeckPrefs
+): string | null {
+  if (key === 'nameEn') {
+    if (prefs.nameEnFormat === 'upper') return 'UPPERCASE';
+    if (prefs.nameEnFormat === 'title') return 'Title Case';
+    return null;
+  }
+  if (key === 'dateOfBirth') {
+    if (prefs.dobFormat === 'dash') return 'DD-MM-YYYY';
+    if (prefs.dobFormat === 'iso') return 'YYYY-MM-DD';
+    return null;
+  }
+  return null;
+}
+
+function isBanglaNameField(key: FieldKey): boolean {
+  return (
+    key === 'nameBn' ||
+    key === 'fatherNameBn' ||
+    key === 'motherNameBn' ||
+    key === 'spouseNameBn'
+  );
+}
 
 function getSnippetKey(key: FieldKey): SnippetKey | null {
   return key === 'idNumber' ? 'idNumber' : null;
@@ -115,6 +244,42 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
   const [batchFlash, setBatchFlash] = useState<
     'tsv' | 'summary' | 'saved_one' | 'updated_one' | 'saved_all' | 'updated_all' | null
   >(null);
+  const [copyPrefs, setCopyPrefs] = useState<CopyDeckPrefs>(() =>
+    loadCopyPrefs()
+  );
+  const [showDeckPrefs, setShowDeckPrefs] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COPY_PREFS_STORAGE_KEY, JSON.stringify(copyPrefs));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [copyPrefs]);
+
+  const moveFieldInOrder = (key: FieldKey, direction: -1 | 1) => {
+    setCopyPrefs((prev) => {
+      const idx = prev.fieldOrder.indexOf(key);
+      const nextIdx = idx + direction;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= prev.fieldOrder.length) {
+        return prev;
+      }
+      const nextOrder = [...prev.fieldOrder];
+      const [moved] = nextOrder.splice(idx, 1);
+      nextOrder.splice(nextIdx, 0, moved);
+      return { ...prev, fieldOrder: nextOrder };
+    });
+  };
+
+  const toggleFieldInSequence = (key: FieldKey) => {
+    setCopyPrefs((prev) => ({
+      ...prev,
+      enabledSequenceKeys: {
+        ...prev.enabledSequenceKeys,
+        [key]: !prev.enabledSequenceKeys[key],
+      },
+    }));
+  };
 
   const activeIndex = members.findIndex((m) => m.localId === activeMemberId);
   const activeMember =
@@ -181,7 +346,11 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
     );
   }
 
-  const populatedFields = ORDERED_FIELDS.filter(
+  const customOrderedFields = copyPrefs.fieldOrder.map(
+    (key) => FIELD_META_MAP[key]
+  );
+
+  const populatedFields = customOrderedFields.filter(
     (f) =>
       activeMember[f.key]?.trim() !== '' ||
       f.key === 'nameEn' ||
@@ -198,16 +367,19 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
       activeMember[f.key]?.trim() !== '' && activeMember.copiedKeys[f.key]
   ).length;
 
-  // Next uncopied field for 1-tap Copy Next workflow
-  const nextFieldKey = SEQUENCE_PRIORITY.find(
-    (k) => activeMember[k]?.trim() !== '' && !activeMember.copiedKeys[k]
+  // Next uncopied field for 1-tap Copy Next workflow respecting custom order & enabled toggles
+  const nextFieldKey = copyPrefs.fieldOrder.find(
+    (k) =>
+      copyPrefs.enabledSequenceKeys[k] &&
+      (activeMember[k] ?? '').trim() !== '' &&
+      !activeMember.copiedKeys[k]
   );
   const nextFieldValue = nextFieldKey
-    ? nextFieldKey === 'dateOfBirth'
-      ? formatDobVariants(activeMember.dateOfBirth)?.slash ??
-        activeMember.dateOfBirth
-      : activeMember[nextFieldKey]
+    ? formatCopyValue(nextFieldKey, activeMember[nextFieldKey] ?? '', copyPrefs)
     : '';
+  const nextFormatBadge = nextFieldKey
+    ? getActiveFormatBadge(nextFieldKey, copyPrefs)
+    : null;
 
   const nextMember =
     members.length > 1
@@ -305,17 +477,148 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateMember({ ...activeMember, copiedKeys: {} })
-            }
-            className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>{t.resetMarks}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowDeckPrefs((prev) => !prev)}
+              aria-expanded={showDeckPrefs}
+              className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                showDeckPrefs
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                  : 'border-slate-200 hover:bg-slate-50 text-slate-600'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{lang === 'bn' ? 'ক্রম ও ফরম্যাট' : 'Order & Formats'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateMember({ ...activeMember, copiedKeys: {} })
+              }
+              className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{t.resetMarks}</span>
+            </button>
+          </div>
         </div>
+
+        {showDeckPrefs && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-800">
+                {lang === 'bn'
+                  ? 'পোর্টাল অনুযায়ী কপি ক্রম ও ডিফল্ট ফরম্যাট'
+                  : 'Custom Copy Sequence & Default Formats'}
+              </div>
+              <button
+                type="button"
+                onClick={() => setCopyPrefs(DEFAULT_COPY_PREFS)}
+                className="text-xs font-medium text-slate-600 hover:text-slate-900 underline cursor-pointer"
+              >
+                {lang === 'bn' ? 'ডিফল্ট ফিরিয়ে আনুন' : 'Reset Default'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  {lang === 'bn'
+                    ? 'ইংরেজি নামের ডিফল্ট কপি'
+                    : 'Default Name (EN) Copy'}
+                </label>
+                <select
+                  value={copyPrefs.nameEnFormat}
+                  onChange={(e) =>
+                    setCopyPrefs((prev) => ({
+                      ...prev,
+                      nameEnFormat: e.target.value as NameEnFormat,
+                    }))
+                  }
+                  className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  <option value="as_is">
+                    {lang === 'bn' ? 'কার্ডে যেমন আছে (As-is)' : 'As-is (Extracted)'}
+                  </option>
+                  <option value="upper">UPPERCASE</option>
+                  <option value="title">Title Case</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  {lang === 'bn'
+                    ? 'জন্ম তারিখের ডিফল্ট কপি'
+                    : 'Default Date of Birth Copy'}
+                </label>
+                <select
+                  value={copyPrefs.dobFormat}
+                  onChange={(e) =>
+                    setCopyPrefs((prev) => ({
+                      ...prev,
+                      dobFormat: e.target.value as DobFormat,
+                    }))
+                  }
+                  className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  <option value="slash">DD/MM/YYYY</option>
+                  <option value="dash">DD-MM-YYYY</option>
+                  <option value="iso">YYYY-MM-DD</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <p className="text-[11px] text-slate-500 mb-2">
+                {lang === 'bn'
+                  ? 'তীর চিহ্ন দিয়ে ঘরের ক্রম ঠিক করুন এবং "পরবর্তীটি কপি" বোতামে কোন কোন ঘর থাকবে তা টিক দিন।'
+                  : 'Reorder fields to match your portal form and choose which fields appear in "Copy Next".'}
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {copyPrefs.fieldOrder.map((key, idx) => (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                  >
+                    <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={copyPrefs.enabledSequenceKeys[key]}
+                        onChange={() => toggleFieldInSequence(key)}
+                        className="w-4 h-4 accent-emerald-700 rounded cursor-pointer shrink-0"
+                      />
+                      <span className="text-xs font-medium text-slate-800 truncate">
+                        {t.fieldLabels[key]}
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => moveFieldInOrder(key, -1)}
+                        disabled={idx === 0}
+                        aria-label={`Move ${t.fieldLabels[key]} up`}
+                        className="min-h-[28px] min-w-[28px] rounded border border-slate-200 hover:bg-slate-100 text-slate-600 disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveFieldInOrder(key, 1)}
+                        disabled={idx === copyPrefs.fieldOrder.length - 1}
+                        aria-label={`Move ${t.fieldLabels[key]} down`}
+                        className="min-h-[28px] min-w-[28px] rounded border border-slate-200 hover:bg-slate-100 text-slate-600 disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Shared Household Code */}
         <div>
@@ -464,6 +767,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
               <>
                 <div className="text-xs font-medium text-emerald-800">
                   {t.copyNextBtn}: {t.fieldLabels[nextFieldKey]}
+                  {nextFormatBadge ? ` · ${nextFormatBadge}` : ''}
                 </div>
                 <div className="text-sm font-semibold text-slate-900 truncate mt-0.5 font-mono">
                   {nextFieldValue}
@@ -553,6 +857,8 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
       <div className="flex flex-col divide-y divide-slate-100">
         {populatedFields.map(({ key, mono, multiline }) => {
           const val = activeMember[key] ?? '';
+          const primaryCopyVal = formatCopyValue(key, val, copyPrefs);
+          const formatBadge = getActiveFormatBadge(key, copyPrefs);
           const isCopied = Boolean(activeMember.copiedKeys[key]);
           const isFlashing = lastFlashKey === `${activeMember.localId}:${key}`;
           const snippetKey = getSnippetKey(key);
@@ -566,7 +872,23 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                 ? activeWarnings.pinNumber
                 : key === 'dateOfBirth'
                   ? activeWarnings.dateOfBirth
-                  : undefined;
+                  : key === 'nameBn'
+                    ? activeWarnings.nameBn
+                    : key === 'fatherNameBn'
+                      ? activeWarnings.fatherNameBn
+                      : key === 'motherNameBn'
+                        ? activeWarnings.motherNameBn
+                        : key === 'spouseNameBn'
+                          ? activeWarnings.spouseNameBn
+                          : undefined;
+          const fixedBanglaVal =
+            isBanglaNameField(key) && val.trim()
+              ? fixBanglaNameBisarga(val)
+              : '';
+          const canQuickFixBisarga =
+            Boolean(fieldWarning) &&
+            Boolean(fixedBanglaVal) &&
+            fixedBanglaVal !== val.trim();
 
           return (
             <div
@@ -579,6 +901,11 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
                   className="text-xs font-medium text-slate-600"
                 >
                   {t.fieldLabels[key]}
+                  {formatBadge && (
+                    <span className="ml-1.5 text-[11px] font-mono text-emerald-700">
+                      · {formatBadge}
+                    </span>
+                  )}
                 </label>
                 {isCopied && (
                   <span className="text-xs font-medium text-emerald-700">
@@ -687,7 +1014,7 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => handleCopy(activeMember, key, val)}
+                    onClick={() => handleCopy(activeMember, key, primaryCopyVal)}
                     disabled={!val.trim()}
                     className={`min-h-[48px] min-w-[92px] px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                       isFlashing
@@ -708,10 +1035,28 @@ export const CopyFieldDeck: React.FC<CopyFieldDeckProps> = ({
               </div>
 
               {fieldWarning && (
-                <p className="text-xs text-amber-800 flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-700" />
-                  <span>{fieldWarning}</span>
-                </p>
+                <div className="text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                    <span>{fieldWarning}</span>
+                  </p>
+                  {canQuickFixBisarga && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateMember({
+                          ...activeMember,
+                          [key]: fixedBanglaVal,
+                        })
+                      }
+                      className="min-h-[28px] px-2.5 py-0.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {lang === 'bn'
+                        ? `ঃ ঠিক করুন → ${fixedBanglaVal}`
+                        : `Fix ঃ → ${fixedBanglaVal}`}
+                    </button>
+                  )}
+                </div>
               )}
 
               {/* Format Helpers */}

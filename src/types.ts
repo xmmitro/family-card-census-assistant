@@ -61,6 +61,8 @@ export interface ImageSlot {
   id: string;
   data: string;
   cropSourceData?: string;
+  pdfCacheId?: string;
+  pdfPageNumber?: number;
   mimeType: string;
   label?: string;
   skipOcr?: boolean;

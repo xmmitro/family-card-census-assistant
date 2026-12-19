@@ -153,16 +153,16 @@ const EXTRACTION_SCHEMA = {
 const SYSTEM_INSTRUCTION = `You are a high-precision OCR extractor for Bangladesh National IDs (Smart & Legacy NID) and Birth Certificates (জন্ম নিবন্ধন সনদ). Extract only identity, family names, ID/PIN, and DOB.
 
 Rules:
-1. NON-DOCUMENT GUARD: If an image contains only a portrait/human photo or a house/home photo with NO NID card or Birth Certificate text, immediately return {"imageRotations":[0],"members":[]}.
-2. MULTI-CARD: Extract every distinct person into "members" in top-to-bottom / photo order. Merge front + back barcode PIN of the same person into one object.
+1. NON-DOCUMENT GUARD: If an image contains only a portrait/human photo, signature, or house/home photo with NO NID card or Birth Certificate text, immediately return {"imageRotations":[0],"members":[]}.
+2. MULTI-CARD: Extract every distinct person into "members" in top-to-bottom / photo order. Merge front + back barcode PIN of the same person into one object. Set sourceImageIndex (0-based) accurately for each person.
 3. NOISE GUARD: Ignore camera date/time watermarks (e.g. "2026/11/21 08:21") — never append them to idNumber. Smart NID = 10 digits; Old NID = 13 or 17 digits; Birth Reg = 17 digits.
 4. ACCURACY: Never guess or transliterate missing text — leave unprinted fields as "". Convert Bangla numerals (০১২৩৪৫৬৭৮৯) in idNumber, pinNumber, and dateOfBirth to ASCII 0-9. Normalize dateOfBirth strictly to YYYY-MM-DD. Preserve Bangla Unicode faithfully, and always use Bangla Bisarga "ঃ" (e.g. "মোছাঃ", "মোঃ")—never ASCII colon ":"—in Bangla name prefixes.
 5. LABELS: "পিতা" = Father, "মাতা" = Mother, "স্বামী" = Husband/Spouse. Cross-check parent/spouse names to infer suggestedRelationship.
 6. ORIENTATION & ID BOX: Set imageRotations and cardRotation (0=upright, 90=top on LEFT, 180=upside-down, 270=top on RIGHT). In fieldBoxes, provide only the tight [ymin, xmin, ymax, xmax] (0..1000) on the RAW unrotated image for idNumber (NID No / Birth Registration Number).`;
 
 const FAST_SYSTEM_INSTRUCTION = `Extract every distinct person from these Bangladesh NID card(s) or Birth Certificate(s) as JSON:
-{"imageRotations":[0],"members":[{"documentType":"NID_SMART|NID_OLD|BIRTH_CERTIFICATE|OTHER","nameEn":"","nameBn":"","idNumber":"","pinNumber":"","dateOfBirth":"YYYY-MM-DD","fatherNameBn":"","fatherNameEn":"","motherNameBn":"","motherNameEn":"","spouseNameBn":"","suggestedRelationship":"Head|Spouse|Child|Parent|Sibling|Other","confidenceNote":""}]}
-Rules: If image is only a portrait or house photo with no NID/Birth Cert, return {"imageRotations":[0],"members":[]}. Ignore camera date/time watermarks. Convert Bangla digits (০-৯) to ASCII 0-9 in idNumber, pinNumber, dateOfBirth. Use Bangla Bisarga "ঃ" (e.g. "মোছাঃ", "মোঃ") instead of ":" in Bangla name prefixes. Leave unprinted fields as "".`;
+{"imageRotations":[0],"members":[{"documentType":"NID_SMART|NID_OLD|BIRTH_CERTIFICATE|OTHER","nameEn":"","nameBn":"","idNumber":"","pinNumber":"","dateOfBirth":"YYYY-MM-DD","fatherNameBn":"","fatherNameEn":"","motherNameBn":"","motherNameEn":"","spouseNameBn":"","suggestedRelationship":"Head|Spouse|Child|Parent|Sibling|Other","confidenceNote":"","sourceImageIndex":0,"cardRotation":0}]}
+Rules: If image is only a portrait, signature, or house photo with no NID/Birth Cert, return {"imageRotations":[0],"members":[]}. Ignore camera date/time watermarks. Convert Bangla digits (০-৯) to ASCII 0-9 in idNumber, pinNumber, dateOfBirth. Use Bangla Bisarga "ঃ" (e.g. "মোছাঃ", "মোঃ") instead of ":" in Bangla name prefixes. Leave unprinted fields as "".`;
 
 interface ExtractRequestBody {
   images?: Array<{ data: string; mimeType: string }>;
@@ -460,7 +460,7 @@ async function callExtractionModel(
     };
 
     if (model === 'gemini-4-hydrogen') {
-      config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
     }
     if (!fastMode) {
       config.responseSchema = EXTRACTION_SCHEMA;
@@ -616,7 +616,9 @@ function buildPromptParts(body: ExtractRequestBody) {
 
   const promptSegments = [
     hintText,
-    'Detect every distinct person across the provided images/text and return them in the "members" array.',
+    images.length > 1
+      ? `There are ${Math.min(8, images.length)} images in order (index 0 to ${Math.min(8, images.length) - 1}). Detect every distinct person across them, merge front/back of the same person, and set imageRotations (length ${Math.min(8, images.length)}) and each person's sourceImageIndex.`
+      : 'Detect every distinct person across the provided image/text and return them in the "members" array.',
   ];
   if (rawText.trim()) {
     promptSegments.push(`Pasted text / barcode content:\n${rawText.trim()}`);

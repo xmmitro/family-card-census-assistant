@@ -41,7 +41,11 @@ import {
   savePortalPhotos,
   saveSavedFamilyPhotos,
 } from './utils/draftStorage';
-import { readImageWithCropSource } from './utils/pdfProcessor';
+import {
+  readImageWithCropSource,
+  resolveHighResCropSource,
+} from './utils/pdfProcessor';
+import { buildPortalPhotoBaseName } from './utils/photoExport';
 
 const STORAGE_KEY = 'familycard_census_records_v1';
 const LANG_STORAGE_KEY = 'familycard_ui_lang_v1';
@@ -288,9 +292,15 @@ export default function App() {
     if (!target) return;
     imagesTouchedRef.current = true;
     const rotated = await rotateImageDataUrl(target.data, 90);
-    const rotatedCropSrc = target.cropSourceData
-      ? await rotateImageDataUrl(target.cropSourceData, 90)
-      : rotated;
+    const highSrc = target.cropSourceData
+      ? target.cropSourceData
+      : target.pdfCacheId && target.pdfPageNumber
+        ? await resolveHighResCropSource(target)
+        : undefined;
+    const rotatedCropSrc =
+      highSrc && highSrc !== target.data
+        ? await rotateImageDataUrl(highSrc, 90)
+        : rotated;
     setImages((prev) =>
       prev.map((item) =>
         item.id === id
@@ -317,10 +327,13 @@ export default function App() {
     );
   };
 
-  const handleOpenCropFromTray = (kind: PortalPhotoKind, imageId: string) => {
+  const handleOpenCropFromTray = async (
+    kind: PortalPhotoKind,
+    imageId: string
+  ) => {
     const target = images.find((item) => item.id === imageId);
     if (!target) return;
-    if (!isExtracting && target.scanStatus === 'pending' && !target.skipOcr) {
+    if (target.scanStatus === 'pending' && !target.skipOcr) {
       imagesTouchedRef.current = true;
       setImages((prev) =>
         prev.map((item) =>
@@ -328,7 +341,28 @@ export default function App() {
         )
       );
     }
-    setCropModalTarget({ kind, image: target });
+
+    let resolvedCropSrc = target.cropSourceData;
+    if (!resolvedCropSrc && target.pdfCacheId && target.pdfPageNumber) {
+      resolvedCropSrc = await resolveHighResCropSource(target);
+      if (resolvedCropSrc && resolvedCropSrc !== target.data) {
+        imagesTouchedRef.current = true;
+        setImages((prev) =>
+          prev.map((item) =>
+            item.id === imageId
+              ? { ...item, cropSourceData: resolvedCropSrc }
+              : item
+          )
+        );
+      }
+    }
+
+    setCropModalTarget({
+      kind,
+      image: resolvedCropSrc
+        ? { ...target, cropSourceData: resolvedCropSrc }
+        : target,
+    });
   };
 
   const handleUploadDirectPortalFile = async (
@@ -561,8 +595,17 @@ export default function App() {
 
     const appendStreamedPerson = (
       person: ExtractedPerson,
-      snippetSourceDataUrl?: string
+      batchSourceDataUrls?: string[]
     ) => {
+      const rawIdx =
+        typeof person.sourceImageIndex === 'number' &&
+        person.sourceImageIndex >= 0 &&
+        batchSourceDataUrls &&
+        person.sourceImageIndex < batchSourceDataUrls.length
+          ? person.sourceImageIndex
+          : 0;
+      const snippetSourceDataUrl = batchSourceDataUrls?.[rawIdx];
+
       const normalizedPerson: ExtractedPerson = {
         ...person,
         sourceImageIndex: 0,
@@ -582,7 +625,10 @@ export default function App() {
           if (targetIdx === -1) targetIdx = prev.length - 1;
           return prev.map((m, idx) =>
             idx === targetIdx
-              ? { ...m, pinNumber: m.pinNumber || normalizedPerson.pinNumber }
+              ? {
+                  ...m,
+                  pinNumber: m.pinNumber || normalizedPerson.pinNumber,
+                }
               : m
           );
         });
@@ -708,46 +754,62 @@ export default function App() {
         });
       };
 
-      const scanSinglePhotoAt = async (photoIdx: number) => {
-        workingImages[photoIdx] = {
-          ...workingImages[photoIdx],
-          scanStatus: 'scanning',
-          scanError: undefined,
-        };
+      const scanBatchAt = async (batchIndices: number[]) => {
+        for (const photoIdx of batchIndices) {
+          workingImages[photoIdx] = {
+            ...workingImages[photoIdx],
+            scanStatus: 'scanning',
+            scanError: undefined,
+          };
+        }
         setImages([...workingImages]);
         syncScanProgress('scanning');
 
-        const scanInputPhoto = workingImages[photoIdx];
-        let uprightPhoto: ImageSlot | null = null;
-        let pendingRotationDeg = 0;
-        let rotationPromise: Promise<void> | null = null;
+        const batchPhotos = batchIndices.map((idx) => workingImages[idx]);
+        const batchUrls = batchPhotos.map((p) => p.data);
+        const uprightPhotos: Array<ImageSlot | null> = batchPhotos.map(
+          () => null
+        );
+        const rotationPromises: Array<Promise<void> | undefined> =
+          batchPhotos.map(() => undefined);
         let pass1Readable = false;
         let pass1Count = 0;
 
+        const applyRotationsForBatch = (rotations: number[]) => {
+          rotations.forEach((rawDeg, localIdx) => {
+            if (localIdx >= batchIndices.length || rotationPromises[localIdx]) {
+              return;
+            }
+            const deg = resolveSingleRotation([rawDeg], []);
+            if (deg !== 0) {
+              const targetPhotoIdx = batchIndices[localIdx];
+              const orig = batchPhotos[localIdx];
+              const p = rotateImageDataUrl(orig.data, deg)
+                .then((rotated) => {
+                  uprightPhotos[localIdx] = {
+                    ...orig,
+                    data: rotated.data,
+                    mimeType: rotated.mimeType,
+                  };
+                  workingImages[targetPhotoIdx] = {
+                    ...workingImages[targetPhotoIdx],
+                    data: rotated.data,
+                    mimeType: rotated.mimeType,
+                  };
+                  setImages([...workingImages]);
+                })
+                .catch(() => {
+                  // Keep original orientation if canvas rotate fails
+                });
+              rotationPromises[localIdx] = p;
+            }
+          });
+        };
+
         try {
-          const pass1 = await callExtractStreamApi([scanInputPhoto], '', {
+          const pass1 = await callExtractStreamApi(batchPhotos, '', {
             onRotations: (rotations) => {
-              const deg = resolveSingleRotation(rotations, []);
-              if (deg !== 0 && !rotationPromise) {
-                pendingRotationDeg = deg;
-                rotationPromise = rotateImageDataUrl(scanInputPhoto.data, deg)
-                  .then((rotated) => {
-                    uprightPhoto = {
-                      ...scanInputPhoto,
-                      data: rotated.data,
-                      mimeType: rotated.mimeType,
-                    };
-                    workingImages[photoIdx] = {
-                      ...workingImages[photoIdx],
-                      data: rotated.data,
-                      mimeType: rotated.mimeType,
-                    };
-                    setImages([...workingImages]);
-                  })
-                  .catch(() => {
-                    // Keep original orientation if canvas rotate fails
-                  });
-              }
+              applyRotationsForBatch(rotations);
             },
             onMember: (member) => {
               pass1Count++;
@@ -758,66 +820,50 @@ export default function App() {
               ) {
                 pass1Readable = true;
               }
-              appendStreamedPerson(member, scanInputPhoto.data);
+              appendStreamedPerson(member, batchUrls);
               syncScanProgress('scanning');
             },
           });
 
-          if (rotationPromise) {
-            await rotationPromise;
-          } else {
+          if (rotationPromises.some(Boolean)) {
+            await Promise.all(rotationPromises);
+          } else if (batchPhotos.length === 1) {
             const fallbackDeg = resolveSingleRotation(
               pass1.imageRotations,
               pass1.members
             );
             if (fallbackDeg !== 0) {
-              pendingRotationDeg = fallbackDeg;
-              try {
-                const rotated = await rotateImageDataUrl(
-                  scanInputPhoto.data,
-                  fallbackDeg
-                );
-                uprightPhoto = {
-                  ...scanInputPhoto,
-                  data: rotated.data,
-                  mimeType: rotated.mimeType,
-                };
-                workingImages[photoIdx] = {
-                  ...workingImages[photoIdx],
-                  data: rotated.data,
-                  mimeType: rotated.mimeType,
-                };
-                setImages([...workingImages]);
-              } catch {
-                // Keep original
-              }
+              applyRotationsForBatch([fallbackDeg]);
+              await Promise.all(rotationPromises);
             }
           }
 
-          // Only spend a second API call if pass1 failed to read any main fields on a rotated card
+          // Only spend a second API call for a single rotated unreadable photo
           if (
+            batchPhotos.length === 1 &&
             !pass1Readable &&
             pass1Count === 0 &&
-            pendingRotationDeg !== 0 &&
-            uprightPhoto &&
+            uprightPhotos[0] &&
             !stopQueue
           ) {
             syncScanProgress('rotating');
-            const retryPhoto = uprightPhoto;
+            const retryPhoto = uprightPhotos[0];
             await callExtractStreamApi([retryPhoto], '', {
               onMember: (member) => {
-                appendStreamedPerson(member, retryPhoto.data);
+                appendStreamedPerson(member, [retryPhoto.data]);
                 syncScanProgress('rotating');
               },
             });
           }
 
-          workingImages[photoIdx] = {
-            ...workingImages[photoIdx],
-            scanStatus: 'done',
-            scanError: undefined,
-          };
-          completedInRun++;
+          for (const photoIdx of batchIndices) {
+            workingImages[photoIdx] = {
+              ...workingImages[photoIdx],
+              scanStatus: 'done',
+              scanError: undefined,
+            };
+          }
+          completedInRun += batchIndices.length;
           setImages([...workingImages]);
           syncScanProgress('scanning');
         } catch (photoErr) {
@@ -832,15 +878,19 @@ export default function App() {
               ? Number((photoErr as { status?: number }).status)
               : 0;
 
-          workingImages[photoIdx] = {
-            ...workingImages[photoIdx],
-            scanStatus: 'error',
-            scanError: msg,
-          };
-          completedInRun++;
+          for (const photoIdx of batchIndices) {
+            workingImages[photoIdx] = {
+              ...workingImages[photoIdx],
+              scanStatus: 'error',
+              scanError: msg,
+            };
+          }
+          completedInRun += batchIndices.length;
           setImages([...workingImages]);
           syncScanProgress('scanning');
-          photoErrors.push(`Photo #${photoIdx + 1}: ${msg}`);
+          photoErrors.push(
+            `Photo #${batchIndices.map((i) => i + 1).join(',')}: ${msg}`
+          );
 
           if (
             status === 429 ||
@@ -853,12 +903,23 @@ export default function App() {
         }
       };
 
-      const concurrency = Math.min(4, indicesToScan.length);
+      // Pair 2 pages per streaming call when scanning 4+ pages to halve API calls & 429 throttling
+      const batchSize =
+        mode !== 'retry' && indicesToScan.length >= 4 ? 2 : 1;
+      const batches: number[][] = [];
+      for (let i = 0; i < indicesToScan.length; i += batchSize) {
+        batches.push(indicesToScan.slice(i, i + batchSize));
+      }
+
+      const concurrency =
+        batchSize === 2
+          ? Math.min(2, batches.length)
+          : Math.min(3, batches.length);
       const workers = Array.from({ length: concurrency }, async () => {
         while (!stopQueue) {
           const pos = nextQueuePos++;
-          if (pos >= indicesToScan.length) break;
-          await scanSinglePhotoAt(indicesToScan[pos]);
+          if (pos >= batches.length) break;
+          await scanBatchAt(batches[pos]);
         }
       });
 
@@ -1152,6 +1213,38 @@ export default function App() {
     );
   };
 
+  const handleImportBackup = (
+    importedRecords: CensusRecord[],
+    importedPhotos: Record<string, PersistedPortalPhotos>
+  ): { addedRecords: number; restoredPhotos: number } => {
+    const existingIds = new Set(records.map((r) => r.id));
+    const uniqueNew = importedRecords.filter((r) => !existingIds.has(r.id));
+    if (uniqueNew.length > 0) {
+      setRecords((prev) => [...uniqueNew, ...prev]);
+    }
+
+    const photoEntries = Object.entries(importedPhotos).filter(([, val]) =>
+      Boolean(val && (val.passport || val.home || val.signature))
+    );
+    if (photoEntries.length > 0) {
+      setSavedFamilyPhotos((prev) => {
+        const next = { ...prev };
+        for (const [key, val] of photoEntries) {
+          next[key] = val;
+        }
+        return next;
+      });
+      for (const [key, val] of photoEntries) {
+        void saveSavedFamilyPhotos(key, val);
+      }
+    }
+
+    return {
+      addedRecords: uniqueNew.length,
+      restoredPhotos: photoEntries.length,
+    };
+  };
+
   return (
     <div className="min-h-screen bg-stone-50 text-slate-900 flex flex-col">
       {/* Strict 3-Zone Top Bar Contract */}
@@ -1317,12 +1410,12 @@ export default function App() {
                 passportPhoto={passportPhoto}
                 homePhoto={homePhoto}
                 signaturePhoto={signaturePhoto}
-                suggestedBaseName={
-                  members.find((m) => m.relationship === 'Head')?.nameEn ||
-                  members[0]?.nameEn ||
-                  householdCode ||
-                  'family_card'
-                }
+                suggestedBaseName={buildPortalPhotoBaseName({
+                  householdCode,
+                  leadName:
+                    members.find((m) => m.relationship === 'Head')?.nameEn ||
+                    members[0]?.nameEn,
+                })}
                 onOpenCropFromTray={handleOpenCropFromTray}
                 onUploadDirectFile={handleUploadDirectPortalFile}
                 onClearPhoto={(kind) => {
@@ -1363,6 +1456,7 @@ export default function App() {
             onDeleteRecord={handleDeleteRecord}
             onDeleteFamily={handleDeleteFamily}
             onClearAll={handleClearAllRecords}
+            onImportBackup={handleImportBackup}
             onGoToScan={() => setActiveView('scan')}
           />
         )}

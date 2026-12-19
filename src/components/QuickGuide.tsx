@@ -24,8 +24,8 @@ export const QuickGuide: React.FC<QuickGuideProps> = ({ lang, onStartScan }) => 
           body: 'সরকারি ট্যাবলেটে এক পাশে ফ্যামিলি কার্ড ২০২৬ পোর্টাল রাখুন। ডেক-এর উপরে থাকা "পরেরটি কপি" বাটন চাপলে নাম, এনআইডি, জন্ম তারিখ ও পিতা-মাতার নাম ধারাবাহিকভাবে কপি হবে, আর ১ম সদস্য শেষ হলে ২য় সদস্যে যাওয়া যাবে।',
         },
         {
-          title: '০৪. এক সাথে পুরো পরিবার সেভ ও ঠিকানা শেয়ার',
-          body: 'একবার খানা/হোল্ডিং নম্বর লিখে "পুরো পরিবার সেভ" চাপলে সব সদস্য সংরক্ষিত তালিকায় যুক্ত হবে। পেছনের অংশের ঠিকানা সবার ক্ষেত্রে প্রযোজ্য হলে "সবার ঠিকানায় বসান" বাটন ব্যবহার করুন।',
+          title: '০৪. এক সাথে পুরো পরিবার সেভ করুন',
+          body: 'একবার খানা/হোল্ডিং নম্বর লিখে "পুরো পরিবার সেভ" চাপলে সব সদস্য এবং ক্রপ করা ছবি একসাথে সংরক্ষিত তালিকায় যুক্ত হবে।',
         },
       ]
     : [
@@ -42,8 +42,8 @@ export const QuickGuide: React.FC<QuickGuideProps> = ({ lang, onStartScan }) => 
           body: 'Keep your Family Card 2026 portal open in another browser tab (or Android Split Screen). Tap "Copy Next" to copy Name, ID, DOB, and Parents in sequence, then advance to the next member tab.',
         },
         {
-          title: '04. Shared Holding Number, Address & Whole-Family Save',
-          body: 'Enter the Household / Holding No. once at the top of the deck, optionally tap "Apply Address to All", and use "Save Whole Family" to store every member together for CSV export.',
+          title: '04. Shared Holding Number & Whole-Family Save',
+          body: 'Enter the Household / Holding No. once at the top of the deck and tap "Save Whole Family" to store every member and cropped portal photo together for CSV export.',
         },
       ];
 

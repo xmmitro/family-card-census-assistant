@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
   Download,
+  FileJson,
   FileSpreadsheet,
   FolderOpen,
   Search,
   Trash2,
+  Upload,
   Users,
 } from 'lucide-react';
 import { CensusRecord, RelationshipType, UiLanguage } from '../types';
@@ -23,8 +25,8 @@ import {
   toEnglishDigits,
 } from '../utils/formatters';
 import {
+  buildPortalPhotoBaseName,
   formatBytesKb,
-  sanitizeDownloadBaseName,
   triggerImageDownload,
 } from '../utils/photoExport';
 
@@ -37,6 +39,10 @@ interface HouseholdListProps {
   onDeleteRecord: (id: string) => void;
   onDeleteFamily: (ids: string[], photoKeys: string[]) => void;
   onClearAll: () => void;
+  onImportBackup: (
+    records: CensusRecord[],
+    photos: Record<string, PersistedPortalPhotos>
+  ) => { addedRecords: number; restoredPhotos: number };
   onGoToScan: () => void;
 }
 
@@ -120,6 +126,7 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
   onDeleteRecord,
   onDeleteFamily,
   onClearAll,
+  onImportBackup,
   onGoToScan,
 }) => {
   const t = getText(lang);
@@ -130,6 +137,11 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
   const [confirmDeleteGroupKey, setConfirmDeleteGroupKey] = useState<string | null>(
     null
   );
+  const [backupNotice, setBackupNotice] = useState<{
+    type: 'ok' | 'error';
+    text: string;
+  } | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement>(null);
 
   const allGroups = useMemo(() => groupRecordsByHousehold(records), [records]);
 
@@ -153,6 +165,73 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
       )
     );
   }, [allGroups, query]);
+
+  const handleDownloadJsonBackup = () => {
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      records,
+      familyPhotos: savedFamilyPhotos,
+    };
+    const blob = new Blob([JSON.stringify(payload)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `family_card_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setBackupNotice({
+      type: 'ok',
+      text:
+        lang === 'bn'
+          ? `ব্যাকআপ ডাউনলোড হয়েছে (${records.length} জন সদস্য)।`
+          : `Backup downloaded (${records.length} members).`,
+    });
+  };
+
+  const handleRestoreFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as {
+        records?: unknown[];
+        familyPhotos?: Record<string, PersistedPortalPhotos>;
+      };
+      if (!parsed || !Array.isArray(parsed.records)) {
+        throw new Error('Invalid backup file format.');
+      }
+      const validRecords = parsed.records.filter(
+        (r): r is CensusRecord =>
+          typeof r === 'object' &&
+          r !== null &&
+          typeof (r as CensusRecord).id === 'string'
+      );
+      const validPhotos =
+        parsed.familyPhotos && typeof parsed.familyPhotos === 'object'
+          ? parsed.familyPhotos
+          : {};
+      const stats = onImportBackup(validRecords, validPhotos);
+      setBackupNotice({
+        type: 'ok',
+        text:
+          lang === 'bn'
+            ? `${stats.addedRecords} জন নতুন সদস্য ও ${stats.restoredPhotos}টি ছবির সেট পুনরুদ্ধার হয়েছে।`
+            : `Restored ${stats.addedRecords} new members and ${stats.restoredPhotos} photo sets.`,
+      });
+    } catch {
+      setBackupNotice({
+        type: 'error',
+        text:
+          lang === 'bn'
+            ? 'ব্যাকআপ ফাইলটি পড়া যায়নি। সঠিক JSON ব্যাকআপ ফাইল দিন।'
+            : 'Could not read backup file. Please select a valid FamilyCard JSON backup.',
+      });
+    }
+  };
 
   const handleCopyRow = async (record: CensusRecord) => {
     const tsv = buildTsvRow(record, {
@@ -198,8 +277,36 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => restoreInputRef.current?.click()}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            <span>{lang === 'bn' ? 'রিস্টোর' : 'Restore'}</span>
+          </button>
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              void handleRestoreFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+
           {records.length > 0 && (
             <>
+              <button
+                type="button"
+                onClick={handleDownloadJsonBackup}
+                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <FileJson className="w-4 h-4" />
+                <span>{lang === 'bn' ? 'ব্যাকআপ' : 'Backup'}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => downloadCensusCsv(records)}
@@ -243,6 +350,26 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
           )}
         </div>
       </div>
+
+      {backupNotice && (
+        <div
+          role="status"
+          className={`rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm flex items-center justify-between gap-2 ${
+            backupNotice.type === 'error'
+              ? 'border-rose-200 bg-rose-50 text-rose-800'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+          }`}
+        >
+          <span>{backupNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setBackupNotice(null)}
+            className="text-xs font-medium underline cursor-pointer shrink-0"
+          >
+            {lang === 'bn' ? 'বন্ধ' : 'Dismiss'}
+          </button>
+        </div>
+      )}
 
       {/* Search */}
       {records.length > 0 && (
@@ -299,9 +426,10 @@ export const HouseholdList: React.FC<HouseholdListProps> = ({
             const groupPhotos = candidatePhotoKeys
               .map((k) => savedFamilyPhotos[k])
               .find((p) => Boolean(p && (p.passport || p.home || p.signature)));
-            const photoBaseName = sanitizeDownloadBaseName(
-              leadMember?.nameEn || group.householdCode || 'family_card'
-            );
+            const photoBaseName = buildPortalPhotoBaseName({
+              householdCode: group.householdCode,
+              leadName: leadMember?.nameEn,
+            });
 
             return (
               <article

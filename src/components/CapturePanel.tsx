@@ -568,13 +568,12 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                       </button>
                     </div>
 
-                    {/* Quick Manual Crop Triggers */}
+                    {/* Quick Manual Crop Triggers (available even while OCR runs) */}
                     <div className="grid grid-cols-3 divide-x divide-slate-200 border-t border-slate-200 bg-slate-50">
                       <button
                         type="button"
                         onClick={() => onCropImageAs('passport', img.id)}
-                        disabled={isExtracting}
-                        className="min-h-[40px] px-1 py-1 text-[10px] leading-tight font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-40 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
+                        className="min-h-[40px] px-1 py-1 text-[10px] leading-tight font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
                       >
                         <UserSquare2 className="w-3.5 h-3.5 shrink-0" />
                         <span>{isBn ? 'পাসপোর্ট' : 'Passport'}</span>
@@ -582,8 +581,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onCropImageAs('home', img.id)}
-                        disabled={isExtracting}
-                        className="min-h-[40px] px-1 py-1 text-[10px] leading-tight font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-40 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
+                        className="min-h-[40px] px-1 py-1 text-[10px] leading-tight font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
                       >
                         <Home className="w-3.5 h-3.5 shrink-0" />
                         <span>{isBn ? 'বাড়ি' : 'Home'}</span>
@@ -591,8 +589,7 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onCropImageAs('signature', img.id)}
-                        disabled={isExtracting}
-                        className="min-h-[40px] px-1 py-1 text-[10px] leading-tight font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-40 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
+                        className="min-h-[40px] px-1 py-1 text-[10px] leading-tight font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer"
                       >
                         <PenTool className="w-3.5 h-3.5 shrink-0" />
                         <span>{isBn ? 'স্বাক্ষর' : 'Sign'}</span>
@@ -806,7 +803,6 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                     setPreviewImageId(null);
                     onCropImageAs('passport', id);
                   }}
-                  disabled={isExtracting}
                   className="min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                 >
                   <UserSquare2 className="w-4 h-4" />
@@ -821,7 +817,6 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                     setPreviewImageId(null);
                     onCropImageAs('home', id);
                   }}
-                  disabled={isExtracting}
                   className="min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                 >
                   <Home className="w-4 h-4" />
@@ -836,7 +831,6 @@ export const CapturePanel: React.FC<CapturePanelProps> = ({
                     setPreviewImageId(null);
                     onCropImageAs('signature', id);
                   }}
-                  disabled={isExtracting}
                   className="min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                 >
                   <PenTool className="w-4 h-4" />

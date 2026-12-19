@@ -47,12 +47,75 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+function whitenSignaturePaper(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): void {
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const data = imageData.data;
+  const hist = new Uint32Array(256);
+  let sampleCount = 0;
+
+  // Stride by 2 pixels for instant luminance histogram of paper background
+  for (let i = 0; i < data.length; i += 8) {
+    const lum = (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8;
+    hist[lum]++;
+    sampleCount++;
+  }
+
+  if (sampleCount === 0) return;
+
+  // Estimate paper brightness around 75th percentile
+  const target = Math.floor(sampleCount * 0.75);
+  let cumulative = 0;
+  let bgLum = 210;
+  for (let l = 0; l < 256; l++) {
+    cumulative += hist[l];
+    if (cumulative >= target) {
+      bgLum = l;
+      break;
+    }
+  }
+
+  const whiteCut = Math.max(135, Math.min(234, Math.round(bgLum * 0.86)));
+  const blackCut = Math.max(40, Math.round(whiteCut * 0.52));
+  const span = Math.max(1, whiteCut - blackCut);
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const lum = (77 * r + 150 * g + 29 * b) >> 8;
+
+    if (lum >= whiteCut) {
+      data[i] = 255;
+      data[i + 1] = 255;
+      data[i + 2] = 255;
+    } else if (lum > blackCut) {
+      const t = (lum - blackCut) / span;
+      const blend = t * t; // Keep ink crisp while smoothly fading paper grain
+      data[i] = Math.round(r + (255 - r) * blend);
+      data[i + 1] = Math.round(g + (255 - g) * blend);
+      data[i + 2] = Math.round(b + (255 - b) * blend);
+    } else {
+      // Slightly deepen dark ink strokes for crisp portal readability
+      data[i] = Math.round(r * 0.85);
+      data[i + 1] = Math.round(g * 0.85);
+      data[i + 2] = Math.round(b * 0.85);
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+}
+
 export async function cropAndCompressPortalPhoto(options: {
   sourceDataUrl: string;
   crop: CropBoxNormalized;
   kind: PortalPhotoKind;
   maxBytes?: number;
   sourceImageId?: string;
+  cleanSignatureBackground?: boolean;
 }): Promise<CroppedPortalPhoto> {
   const {
     sourceDataUrl,
@@ -60,6 +123,7 @@ export async function cropAndCompressPortalPhoto(options: {
     kind,
     maxBytes = DEFAULT_MAX_PORTAL_BYTES,
     sourceImageId,
+    cleanSignatureBackground = false,
   } = options;
 
   const img = await loadHtmlImage(sourceDataUrl);
@@ -116,6 +180,10 @@ export async function cropAndCompressPortalPhoto(options: {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, outW, outH);
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+
+    if (kind === 'signature' && cleanSignatureBackground) {
+      whitenSignaturePaper(ctx, outW, outH);
+    }
 
     // Fast path: check top quality first
     const highBlob = await canvasToJpegBlob(canvas, 0.92);
@@ -182,13 +250,28 @@ export function formatBytesKb(bytes: number): string {
   return kb >= 100 ? `${Math.round(kb)} KB` : `${kb.toFixed(1)} KB`;
 }
 
-export function sanitizeDownloadBaseName(rawName: string): string {
+export function sanitizeDownloadBaseName(
+  rawName: string,
+  fallback = 'family_card'
+): string {
   const cleaned = rawName
     .trim()
     .replace(/[^A-Za-z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '')
-    .slice(0, 40);
-  return cleaned || 'family_card';
+    .slice(0, 48);
+  return cleaned || fallback;
+}
+
+export function buildPortalPhotoBaseName(options: {
+  householdCode?: string;
+  leadName?: string;
+}): string {
+  const hh = sanitizeDownloadBaseName(options.householdCode ?? '', '');
+  const name = sanitizeDownloadBaseName(options.leadName ?? '', '');
+  if (hh && name) return `${hh}_${name}`.slice(0, 48);
+  if (hh) return hh;
+  if (name) return name;
+  return 'family_card';
 }
 
 export function triggerImageDownload(dataUrl: string, filename: string): void {

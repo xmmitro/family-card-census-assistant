@@ -147,6 +147,90 @@ export interface MemberValidationWarnings {
   pinNumber?: string;
   dateOfBirth?: string;
   mobile?: string;
+  nameBn?: string;
+  fatherNameBn?: string;
+  motherNameBn?: string;
+  spouseNameBn?: string;
+}
+
+export function fixBanglaNameBisarga(input: string): string {
+  return input
+    .replace(/([\u0980-\u09FF])\s*[:：∶;]/g, '$1ঃ')
+    .replace(/(^|\s)(মোছা|মো|মুছা)\s+(?!ঃ)/g, '$1$2ঃ ')
+    .replace(/ঃ([^\s])/g, 'ঃ $1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function checkBanglaNameWarning(
+  rawValue: string | undefined,
+  isBn: boolean,
+  isPrimaryName = false,
+  confidenceNote = ''
+): string | undefined {
+  const val = (rawValue ?? '').trim();
+  if (!val) {
+    if (
+      isPrimaryName &&
+      /(bangla|bn|নাম|অস্পষ্ট|blurry|unclear)/i.test(confidenceNote)
+    ) {
+      return isBn
+        ? 'বাংলা নাম অস্পষ্ট বা অনুপস্থিত — মূল কার্ড দেখে যাচাই করুন'
+        : 'Bangla name missing or unclear on scan — verify against card';
+    }
+    return undefined;
+  }
+
+  if (/[:：∶;]/.test(val)) {
+    return isBn
+      ? 'নামে ":" চিহ্ন আছে — বাংলা বিসর্গ "ঃ" হবে (যাচাই করুন)'
+      : 'Contains ":" punctuation — use Bangla Bisarga "ঃ" instead';
+  }
+
+  if (/(?:^|\s)(?:মোছা|মো|মুছা)\s+/.test(val)) {
+    return isBn
+      ? 'মোছাঃ বা মোঃ উপসর্গে "ঃ" বাদ পড়েছে কি না যাচাই করুন'
+      : 'Check prefix — "মোছাঃ" or "মোঃ" may be missing Bisarga (ঃ)';
+  }
+
+  if (/[0-9০-৯]/.test(val) || /[A-Za-z]/.test(val)) {
+    return isBn
+      ? 'বাংলা নামে ইংরেজি অক্ষর বা সংখ্যা রয়েছে — কার্ড দেখে ঠিক করুন'
+      : 'Contains digits or English letters inside Bangla name — check card';
+  }
+
+  if (!/[\u0980-\u09FF]/.test(val)) {
+    return isBn
+      ? 'বাংলা ইউনিকোড অক্ষর পাওয়া যায়নি — যাচাই করুন'
+      : 'No Bangla script detected — verify spelling';
+  }
+
+  if (
+    /^[\u09BE-\u09CC\u09D7\u09CD]/.test(val) ||
+    /[\u09BE-\u09CC\u09D7]{2,}|\u09CD{2,}|\u09CD$/.test(val) ||
+    /[\\/_=*~@#%^&<>[\]{}|]/.test(val)
+  ) {
+    return isBn
+      ? 'নামের বানান বা মাত্রা ভেঙে গেছে — মূল কার্ড দেখে মিলিয়ে নিন'
+      : 'Possible broken Bangla character or stray symbol — verify spelling';
+  }
+
+  if (val.length < 3) {
+    return isBn
+      ? 'নামটি খুব ছোট মনে হচ্ছে — সম্পূর্ণ নাম আছে কি না দেখুন'
+      : 'Bangla name looks unusually short — check original card';
+  }
+
+  if (
+    isPrimaryName &&
+    /(bangla|bn|নাম|অস্পষ্ট|blurry|unclear|illegible)/i.test(confidenceNote)
+  ) {
+    return isBn
+      ? 'কার্ডটি ঝাপসা ছিল — বাংলা নামের বানান যাচাই করুন'
+      : 'Card had low clarity — double-check Bangla name spelling';
+  }
+
+  return undefined;
 }
 
 export function buildLegacyNidWithBirthYear(
@@ -197,6 +281,11 @@ export function validateMemberFields(
     pinNumber: string;
     dateOfBirth: string;
     mobile?: string;
+    nameBn?: string;
+    fatherNameBn?: string;
+    motherNameBn?: string;
+    spouseNameBn?: string;
+    confidenceNote?: string;
   },
   lang: UiLanguage
 ): MemberValidationWarnings {
@@ -255,6 +344,23 @@ export function validateMemberFields(
         : 'BD mobile must be 11 digits (01XXXXXXXXX)';
     }
   }
+
+  const nameBnWarn = checkBanglaNameWarning(
+    person.nameBn,
+    isBn,
+    true,
+    person.confidenceNote
+  );
+  if (nameBnWarn) warnings.nameBn = nameBnWarn;
+
+  const fatherBnWarn = checkBanglaNameWarning(person.fatherNameBn, isBn);
+  if (fatherBnWarn) warnings.fatherNameBn = fatherBnWarn;
+
+  const motherBnWarn = checkBanglaNameWarning(person.motherNameBn, isBn);
+  if (motherBnWarn) warnings.motherNameBn = motherBnWarn;
+
+  const spouseBnWarn = checkBanglaNameWarning(person.spouseNameBn, isBn);
+  if (spouseBnWarn) warnings.spouseNameBn = spouseBnWarn;
 
   return warnings;
 }
